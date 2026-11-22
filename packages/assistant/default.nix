@@ -21,7 +21,7 @@ buildNpmPackage {
       ./patches
     ];
   };
-  npmDepsHash = "sha256-7vRyB5UsMyHP88+8Ui+OlhX4B9LTo0UH4oP1x04Oe10=";
+  npmDepsHash = "sha256-mRbU1VHilFNy6N15eUQiEtLK5KItSVKNC/UsIJ3RTPI=";
   npmFlags = [ "--ignore-scripts" ];
   buildPhase = ''
     runHook preBuild

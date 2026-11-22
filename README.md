@@ -185,7 +185,7 @@ The host supplies launch buttons from verified live app metadata when replies
 link to those apps. Design defaults favour warm neutrals, one muted accent and
 clear spacing and hierarchy with restrained decoration.
 
-`homelab.infra.assistant` runs Pi 1.5.2 as a separate worker behind the existing
+`homelab.infra.assistant` runs Pi 1.6.0 as a separate worker behind the existing
 notification gateway's Telegram webhook. It accepts Leo's DMs and explicit bot
 mentions in configured groups, persists accepted jobs, and keeps Pi sessions
 separate by chat/sender/topic. Replies preserve their original message and topic.
