@@ -157,6 +157,7 @@ in
 
       settings = {
         PAPERLESS_URL = "https://${serviceHost}";
+        PAPERLESS_ALLOWED_HOSTS = "${serviceHost},localhost,127.0.0.1";
         PAPERLESS_ADMIN_USER = "admin";
         PAPERLESS_TIME_ZONE = "Europe/Berlin";
         PAPERLESS_OCR_LANGUAGE = "eng+deu";
