@@ -81,7 +81,8 @@ if (engine)
       const health = await fetch("http://127.0.0.1:9091/internal/healthz");
       if (health.status === 204) break;
     } catch {}
-    if (attempt >= 100) throw new Error("Eve engine did not start");
+    // Concurrent service startup can delay the engine beyond ten seconds.
+    if (attempt >= 600) throw new Error("Eve engine did not start");
     await new Promise((resolve) => setTimeout(resolve, 100));
   }
 const assistant = useEve
