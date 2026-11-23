@@ -17,6 +17,9 @@
     ../../modules/home/darwin/rainfrog.nix
   ];
 
+  # Keep Home Manager's OpenCode settings while Homebrew supplies the CLI.
+  home-manager.users.leo.programs.opencode.package = null;
+
   # Headless JDK for the openapi-generator CLI jar; nothing else needs Java.
   home-manager.users.leo.home.packages = [
     pkgs.cloudflared
@@ -81,6 +84,7 @@
       "awscli"
       "cocoapods"
       "nvm"
+      "opencode"
     ];
     casks = [
       "codex"

@@ -320,6 +320,9 @@ Shared GUI apps live in `modules/darwin/common.nix`; Ro-only apps live in
 installs retain their existing distribution: Things is shared, while 1Password
 for Safari, AdGuard Mini and Bitwarden are Ro-only.
 
+Crusher gets the OpenCode CLI from Homebrew. Run `brew upgrade opencode` to
+update it between Darwin rebuilds. Home Manager manages the OpenCode settings.
+
 Ro deliberately leaves its other apps, including Codex CLI, Ghostty and the iA
 Writer Quattro font, manually managed. Its Homebrew activation installs and
 upgrades declared apps without cleaning up undeclared packages. Crusher retains
