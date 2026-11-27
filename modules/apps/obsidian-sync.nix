@@ -27,7 +27,7 @@ in
     enable = lib.mkEnableOption "Obsidian Headless vault sync";
     vaultDir = lib.mkOption {
       type = lib.types.path;
-      default = "${fast}/notes/obsidian";
+      default = "${fast}/notes";
       description = "Local directory for the synced vault";
     };
     stateDir = lib.mkOption {

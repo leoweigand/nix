@@ -496,7 +496,7 @@ AMD VA-API uses the GPU passed through by Unraid. Encoding settings are reapplie
 ### Obsidian vault sync
 
 Picard's `obsidian-sync.service` runs Obsidian Headless against
-`/mnt/fast/notes/obsidian`. The service waits for `/mnt/fast` and skips startup
+`/mnt/fast/notes`. The service waits for `/mnt/fast` and skips startup
 until its login and vault link exist. The CLI stores its session and vault key in
 the service user's private `/mnt/fast/appdata/obsidian-sync`, which the appdata
 restic job excludes.
@@ -526,7 +526,7 @@ files. Open a shell with that group from a fresh SSH session after deployment.
 ```bash
 sg obsidian-vault
 umask 0007
-cd /mnt/fast/notes/obsidian
+cd /mnt/fast/notes
 ```
 
 ### Media automation
