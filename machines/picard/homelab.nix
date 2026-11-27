@@ -24,6 +24,9 @@ let
     paperless = [
       "${mounts.fast}/documents/paperless/library"
     ];
+    obsidian = [
+      config.homelab.apps.obsidianSync.vaultDir
+    ];
     immich = [
       "${mounts.fast}/photos"
       "${mounts.fast}/photography"
@@ -39,6 +42,7 @@ in
 {
   nixpkgs.config.allowUnfreePredicate = pkg: lib.getName pkg == "obsidian-headless";
   users.users.leo.extraGroups = [ "obsidian-vault" ];
+  systemd.services.restic-backups-obsidian.unitConfig.RequiresMountsFor = backupPaths.obsidian;
 
   # Camera archive shared by LaForge over SMB; Immich reads Finished only.
   systemd.tmpfiles.rules = map (path: "d ${mounts.fast}/photography${path} 2750 leo homelab - -") [
@@ -351,6 +355,16 @@ in
               "**/thumbnails"
               "**/.tmp"
             ];
+            pruneOpts = [
+              "--keep-daily 7"
+              "--keep-weekly 4"
+              "--keep-monthly 3"
+            ];
+          };
+
+          obsidian = {
+            schedule = "*-*-* 04:00:00";
+            paths = backupPaths.obsidian;
             pruneOpts = [
               "--keep-daily 7"
               "--keep-weekly 4"

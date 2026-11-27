@@ -501,6 +501,11 @@ until its login and vault link exist. The CLI stores its session and vault key i
 the service user's private `/mnt/fast/appdata/obsidian-sync`, which the appdata
 restic job excludes.
 
+The `restic-backups-obsidian` job backs up the vault to Backblaze B2 daily at
+04:00 Europe/Berlin. It keeps 7 daily, 4 weekly and 3 monthly snapshots. To
+recover a note, restore the desired snapshot into a staging directory and copy
+the note back into the vault. [Backup and restore commands](#restoring-from-backup)
+
 Set up the vault over SSH with an interactive terminal.
 
 ```bash
@@ -650,6 +655,7 @@ Picard job URLs:
 | `postgres` | `s3:s3.eu-central-003.backblazeb2.com/leolab-backup-picard/postgres` |
 | `appdata` | `s3:s3.eu-central-003.backblazeb2.com/leolab-backup-picard/appdata` |
 | `paperless` | `s3:s3.eu-central-003.backblazeb2.com/leolab-backup-picard/paperless` |
+| `obsidian` | `s3:s3.eu-central-003.backblazeb2.com/leolab-backup-picard/obsidian` |
 | `immich` | `s3:s3.eu-central-003.backblazeb2.com/leolab-backup-picard/immich` |
 
 Service data mapping (all covered by `appdata` job):
