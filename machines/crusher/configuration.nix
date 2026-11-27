@@ -86,7 +86,9 @@
       "nvm"
       "opencode"
     ];
+    taps = [ "anomalyco/tap" ];
     casks = [
+      "anomalyco/tap/hex"
       "codex"
       "ghostty"
       "google-drive"
