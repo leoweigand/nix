@@ -501,23 +501,17 @@ until its login and vault link exist. The CLI stores its session and vault key i
 the service user's private `/mnt/fast/appdata/obsidian-sync`, which the appdata
 restic job excludes.
 
-After applying the Picard configuration, set up the vault over SSH. The wrapper
-uses the service's configured vault and state directories.
+Set up the vault over SSH with an interactive terminal.
 
 ```bash
-ob_picard() { sudo -u obsidian-sync -- /run/current-system/sw/bin/obsidian-sync-cli "$@"; }
-ob_picard login
-ob_picard sync-list-remote
-ob_picard sync-setup --vault 'REMOTE VAULT NAME' --device-name Picard
-ob_picard sync-config --mode bidirectional
-ob_picard sync
-sudo systemctl start obsidian-sync.service
+ssh -t picard obsidian-sync-setup
 ```
 
-Enter credentials at the prompts. Before the first `ob_picard sync`, use
-`ob_picard sync-config` to match the attachment, vault settings and conflict
-options on your existing client. To renew a rejected session, stop the service,
-run `ob_picard login` again and restart the service.
+The command reuses an existing login, links the sole remote vault or asks which
+one to link, and prompts for the vault encryption password as needed. It then
+starts continuous sync. To renew a rejected session, stop `obsidian-sync.service`
+and run the setup command again. Use `obsidian-sync-cli` as the service user to
+review or change the sync settings.
 
 For files created or replaced on Picard, use the `obsidian-vault` group and
 `umask 0007`. The virtiofs mount uses the writer's active group for newly created
