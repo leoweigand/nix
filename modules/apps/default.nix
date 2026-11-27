@@ -10,6 +10,7 @@
     ./linkding.nix
     ./miniflux.nix
     ./librechat.nix
+    ./obsidian-sync.nix
     ./paperless
     ./pingvin.nix
     ./prowlarr.nix

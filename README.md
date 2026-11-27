@@ -493,6 +493,42 @@ Jellyfin runs natively on Picard, managed by `modules/apps/jellyfin.nix`, behind
 
 AMD VA-API uses the GPU passed through by Unraid. Encoding settings are reapplied on service start; network settings are seeded only on first start, while accounts and libraries remain managed in Jellyfin. Leave remote connections enabled for Tailscale clients: the trusted proxy forwards their actual IP addresses. Jellyfin listens on loopback and UPnP is disabled.
 
+### Obsidian vault sync
+
+Picard's `obsidian-sync.service` runs Obsidian Headless against
+`/mnt/fast/notes/obsidian`. The service waits for `/mnt/fast` and skips startup
+until its login and vault link exist. The CLI stores its session and vault key in
+the service user's private `/mnt/fast/appdata/obsidian-sync`, which the appdata
+restic job excludes.
+
+After applying the Picard configuration, set up the vault over SSH. The wrapper
+uses the service's configured vault and state directories.
+
+```bash
+ob_picard() { sudo -u obsidian-sync -- /run/current-system/sw/bin/obsidian-sync-cli "$@"; }
+ob_picard login
+ob_picard sync-list-remote
+ob_picard sync-setup --vault 'REMOTE VAULT NAME' --device-name Picard
+ob_picard sync-config --mode bidirectional
+ob_picard sync
+sudo systemctl start obsidian-sync.service
+```
+
+Enter credentials at the prompts. Before the first `ob_picard sync`, use
+`ob_picard sync-config` to match the attachment, vault settings and conflict
+options on your existing client. To renew a rejected session, stop the service,
+run `ob_picard login` again and restart the service.
+
+For files created or replaced on Picard, use the `obsidian-vault` group and
+`umask 0007`. The virtiofs mount uses the writer's active group for newly created
+files. Open a shell with that group from a fresh SSH session after deployment.
+
+```bash
+sg obsidian-vault
+umask 0007
+cd /mnt/fast/notes/obsidian
+```
+
 ### Media automation
 
 Sonarr, Radarr, Prowlarr, Seerr, and Syncthing run natively on Picard. Their app modules own loopback listeners, Caddy routes, and private systemd mount namespaces. Sonarr can write only the TV library and its download inbox; Radarr can write only the film library and its inbox; Syncthing can write only the seedbox source tree; Seerr and Prowlarr have no filesystem access to media. Syncthing initiates outbound connections to the managed SeedHost instance and accepts no inbound peers. Arr imports completed downloads as separate library copies.

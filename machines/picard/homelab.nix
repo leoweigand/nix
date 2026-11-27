@@ -37,6 +37,9 @@ let
   };
 in
 {
+  nixpkgs.config.allowUnfreePredicate = pkg: lib.getName pkg == "obsidian-headless";
+  users.users.leo.extraGroups = [ "obsidian-vault" ];
+
   # Camera archive shared by LaForge over SMB; Immich reads Finished only.
   systemd.tmpfiles.rules = map (path: "d ${mounts.fast}/photography${path} 2750 leo homelab - -") [
     ""
@@ -325,6 +328,7 @@ in
                 ${mounts.fast}/appdata/linkding/backup.zip
             '';
             exclude = [
+              config.homelab.apps.obsidianSync.stateDir
               "**/log"
               "**/logs"
               "**/index"
@@ -596,6 +600,8 @@ in
           description = "Bookmark manager";
         };
       };
+
+      obsidianSync.enable = true;
 
       miniflux = {
         enable = true;
