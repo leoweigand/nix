@@ -4,6 +4,26 @@ let
   cfg = config.homelab.automation.mediaArchiveExtraction;
   apps = lib.filter (name: config.homelab.apps.${name}.enable) [ "sonarr" "radarr" ];
   inbox = name: "/media/sources/seedbox/deluge/${name}";
+  # Keep the newer extractor until nixpkgs ships it.
+  unpackerr = pkgs.stdenvNoCC.mkDerivation (finalAttrs: {
+    pname = "unpackerr";
+    version = "1.0.1";
+    src = pkgs.fetchurl {
+      url = "https://github.com/Unpackerr/unpackerr/releases/download/v${finalAttrs.version}/unpackerr_${finalAttrs.version}_linux_amd64.tar.gz";
+      hash = "sha256-o/fuT8+KWSfG+2l/RpZEMNmy6QHjS98hGQ+6TVZbDKQ=";
+    };
+    sourceRoot = ".";
+    installPhase = ''
+      runHook preInstall
+      install -Dm755 unpackerr "$out/bin/unpackerr"
+      runHook postInstall
+    '';
+    meta = pkgs.unpackerr.meta // {
+      platforms = [ "x86_64-linux" ];
+      changelog = "https://github.com/Unpackerr/unpackerr/releases/tag/v${finalAttrs.version}";
+      sourceProvenance = [ lib.sourceTypes.binaryNativeCode ];
+    };
+  });
 in
 {
   options.homelab.automation.mediaArchiveExtraction.enable =
@@ -17,6 +37,7 @@ in
 
     services.unpackerr = {
       enable = true;
+      package = if lib.versionOlder pkgs.unpackerr.version unpackerr.version then unpackerr else pkgs.unpackerr;
       group = "media";
       settings = {
         interval = "1m";
@@ -24,7 +45,7 @@ in
         file_mode = "0664";
         dir_mode = "0775";
         webserver.listen_addr = "";
-      } // lib.genAttrs apps (name: [ {
+      } // lib.genAttrs apps (name: [ ({
         url = "http://127.0.0.1:${toString config.services.${name}.settings.server.port}";
         api_key = "filepath:/run/unpackerr/${name}-api-key";
         paths = [ (inbox name) ];
@@ -33,7 +54,7 @@ in
         # Only disposable extracted copies are removed, after Arr imports them.
         delete_orig = false;
         delete_delay = "5m";
-      } ]);
+      } // lib.optionalAttrs (name == "sonarr") { max_bytes = "75GB"; }) ]);
     };
 
     systemd.services.unpackerr = {
