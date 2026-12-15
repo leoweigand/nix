@@ -25,7 +25,7 @@ export interface Job {
   noticeSent?: boolean;
   generated?: boolean;
   readAloud?: boolean;
-  textFile?: {fileId:string; size:number};
+  textFile?: { fileId: string; size: number };
   control?: boolean;
   chatId: string;
   senderId: string;
