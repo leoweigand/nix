@@ -21,14 +21,12 @@ async function bounded(response: Response, maximum: number): Promise<Buffer> {
   }
   return Buffer.concat(chunks);
 }
-export async function stageTelegramAttachment(
-  job: Job,
-  token: string,
+async function downloadAttachment(
+  fileId: string,
   secret: string,
-  request = fetch,
-): Promise<string> {
-  if (!job.attachment || job.chatId !== job.senderId)
-    throw new Error("Private attachment required");
+  maximum: number,
+  request: typeof fetch,
+) {
   const download = await request(
     "http://127.0.0.1:9087/v1/assistant-attachments",
     {
@@ -37,7 +35,7 @@ export async function stageTelegramAttachment(
         "content-type": "application/json",
         "x-assistant-secret": secret,
       },
-      body: JSON.stringify({ fileId: job.attachment.fileId }),
+      body: JSON.stringify({ fileId }),
       redirect: "error",
       signal: AbortSignal.timeout(45000),
     },
@@ -46,7 +44,39 @@ export async function stageTelegramAttachment(
     await download.body?.cancel();
     throw new Error("Attachment download failed");
   }
-  const bytes = await bounded(download, 20 * 1024 * 1024);
+  return bounded(download, maximum);
+}
+
+export const fileCharacterLimit = 20000;
+export async function readTextFile(job: Job, secret: string, request = fetch) {
+  if (!job.textFile || job.chatId !== job.senderId)
+    throw new Error("Private text file required");
+  const bytes = await downloadAttachment(
+    job.textFile.fileId,
+    secret,
+    fileCharacterLimit * 4,
+    request,
+  );
+  const text = new TextDecoder("utf-8", { fatal: true }).decode(bytes).trim();
+  if (!text || /[\x00-\x08\x0e-\x1f]/.test(text))
+    throw new Error("Invalid text file");
+  return text;
+}
+
+export async function stageTelegramAttachment(
+  job: Job,
+  token: string,
+  secret: string,
+  request = fetch,
+): Promise<string> {
+  if (!job.attachment || job.chatId !== job.senderId)
+    throw new Error("Private attachment required");
+  const bytes = await downloadAttachment(
+    job.attachment.fileId,
+    secret,
+    20 * 1024 * 1024,
+    request,
+  );
   const staged = await request("https://mcp.leolab.party/attachments", {
     method: "POST",
     headers: {

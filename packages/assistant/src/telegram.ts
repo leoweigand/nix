@@ -3,6 +3,42 @@ import type { ConversationMessage } from "./conversation.ts";
 function record(value: unknown): value is Record<string, unknown> {
   return typeof value === "object" && value !== null && !Array.isArray(value);
 }
+export function wantsFileSpeech(text: string) {
+  const request = text
+    .toLowerCase()
+    .trim()
+    .replace(/\s+/g, " ")
+    .replace(/[.!?]+$/, "")
+    .replace(/^(?:(?:can|could|would|will) you )?(?:please )?/, "")
+    .replace(/,? please$/, "")
+    .replace(/ (?:for|to) me$/, "")
+    .replace(
+      /\b(?:this|that|the) (?:text file|file|document|attachment|text|\.?txt)\b/,
+      "this",
+    );
+  return (
+    request === "/voice" ||
+    /^(?:speak (?:this|it)|read (?:this|it|that) (?:out(?: loud)?|aloud)|read (?:out(?: loud)?|aloud)(?: (?:this|it))?)$/.test(
+      request,
+    ) ||
+    /^read (?:this|it|that|the file) to me[.!?]*$/i.test(text.trim())
+  );
+}
+function textDocument(value: unknown) {
+  if (
+    !record(value) ||
+    typeof value.file_name !== "string" ||
+    !/\.txt$/i.test(value.file_name) ||
+    typeof value.file_id !== "string" ||
+    !/^[a-zA-Z0-9_-]{1,500}$/.test(value.file_id)
+  )
+    return;
+  return {
+    fileId: value.file_id,
+    size: typeof value.file_size === "number" ? value.file_size : 0,
+  };
+}
+
 export function eligibleJob(update: unknown, policy: Policy): Job | undefined {
   if (
     !record(update) ||
@@ -12,8 +48,19 @@ export function eligibleJob(update: unknown, policy: Policy): Job | undefined {
   )
     return;
   const m = update.message;
+  const upload = textDocument(m.document);
+  const textFile =
+    upload ??
+    (!m.document &&
+    !m.photo &&
+    typeof m.text === "string" &&
+    wantsFileSpeech(m.text) &&
+    record(m.reply_to_message)
+      ? textDocument(m.reply_to_message.document)
+      : undefined);
   let attachment: Job["attachment"];
   if (
+    !textFile &&
     record(m.document) &&
     typeof m.document.file_id === "string" &&
     ["application/pdf", "image/jpeg", "image/png", "image/webp"].includes(
@@ -53,15 +100,21 @@ export function eligibleJob(update: unknown, policy: Policy): Job | undefined {
   )
     return;
   // Documents are accepted only in the owner's private conversation.
-  if (attachment && (!record(m.chat) || m.chat.type !== "private")) return;
+  if (
+    (attachment || textFile) &&
+    (!record(m.chat) || m.chat.type !== "private")
+  )
+    return;
   const text =
     typeof m.text === "string"
       ? m.text
       : typeof m.caption === "string"
         ? m.caption
-        : attachment
-          ? "[Attachment received without filing instructions. Ask what the user wants to do with it.]"
-          : "";
+        : textFile
+          ? "[Text file attached]"
+          : attachment
+            ? "[Attachment received without filing instructions. Ask what the user wants to do with it.]"
+            : "";
   if (
     !record(m.chat) ||
     !record(m.from) ||
@@ -105,6 +158,7 @@ export function eligibleJob(update: unknown, policy: Policy): Job | undefined {
     destination,
     text,
     ...(attachment ? { attachment } : {}),
+    ...(textFile ? { textFile } : {}),
     receivedAt: Date.now(),
     message: {
       conversationId: `${chatId}:${Number.isSafeInteger(m.message_thread_id) ? m.message_thread_id : 0}`,

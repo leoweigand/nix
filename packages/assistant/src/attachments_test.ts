@@ -1,6 +1,6 @@
 import assert from "node:assert/strict";
 import { test } from "node:test";
-import { stageTelegramAttachment } from "./attachments.ts";
+import { readTextFile, stageTelegramAttachment } from "./attachments.ts";
 import { availableTools, recordWrite, DocumentWriteGuard } from "./tools.ts";
 const job = {
   id: 1,
@@ -69,5 +69,32 @@ test("document tools stay out of groups and ingestion saves a receipt before exe
   assert.throws(
     () => guard.before("mcp__leolab__ingest_document", { attachmentId }),
     /already attempted/,
+  );
+});
+
+test("text downloads are private, bounded UTF-8 and never staged", async () => {
+  const file = { ...job, textFile: { fileId: "id", size: 5 } };
+  const text = await readTextFile(file, "secret", async (url, init) => {
+    assert.equal(url, "http://127.0.0.1:9087/v1/assistant-attachments");
+    assert.equal(
+      new Headers(init?.headers).get("x-assistant-secret"),
+      "secret",
+    );
+    assert.equal(init?.body, JSON.stringify({ fileId: "id" }));
+    return new Response("\ufeffGrüße");
+  });
+  assert.equal(text, "Grüße");
+  for (const body of [
+    " ",
+    "binary\0data",
+    new Uint8Array([255]),
+    "x".repeat(80001),
+  ])
+    await assert.rejects(
+      readTextFile(file, "secret", async () => new Response(body)),
+    );
+  await assert.rejects(
+    readTextFile({ ...file, chatId: "group" }, "secret"),
+    /Private/,
   );
 });

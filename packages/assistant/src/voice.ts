@@ -108,3 +108,28 @@ export async function sendVoice(
   });
   if (!result.ok) throw new Error("Voice delivery failed");
 }
+
+// Prefer sentence boundaries and never split a Unicode code point.
+export function voiceParts(text: string) {
+  const chars = Array.from(text);
+  const parts: string[] = [];
+  for (let i = 0; i < chars.length;) {
+    let end = Math.min(i + 1500, chars.length);
+    if (end < chars.length) {
+      let space = 0;
+      for (let j = end; j > i + 750; j--) {
+        if (!/\s/.test(chars[j])) continue;
+        space ||= j;
+        if (chars[j] === "\n" || /[.!?。！？]/.test(chars[j - 1])) {
+          space = j;
+          break;
+        }
+      }
+      end = space || end;
+    }
+    const part = chars.slice(i, end).join("").trim();
+    if (part) parts.push(part);
+    i = end;
+  }
+  return parts;
+}

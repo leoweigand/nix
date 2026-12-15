@@ -194,3 +194,30 @@ test("PDF/photo attachments are private, sender-bound, bounded and do not imply 
     undefined,
   );
 });
+
+test("text uploads cannot be read in groups or by another sender", () => {
+  const document = { file_id: "file", file_name: "hello.txt", file_size: 99 };
+  assert.equal(
+    eligibleJob(update({ document, from: { id: 999 } }), policy),
+    undefined,
+  );
+  assert.equal(
+    eligibleJob(
+      update({
+        document,
+        chat: { id: -456, type: "group" },
+        text: "@lab_bot read this aloud",
+        entities: [{ type: "mention", offset: 0, length: 8 }],
+      }),
+      policy,
+    ),
+    undefined,
+  );
+  assert.equal(
+    eligibleJob(
+      update({ text: "hello", reply_to_message: { document } }),
+      policy,
+    )?.textFile,
+    undefined,
+  );
+});

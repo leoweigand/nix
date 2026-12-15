@@ -1,4 +1,5 @@
-import { readAloud, sendVoice, voicePrompt } from "./voice.ts";
+import { fileCharacterLimit, readTextFile } from "./attachments.ts";
+import { voiceParts, readAloud, sendVoice, voicePrompt } from "./voice.ts";
 import { cardMarkdown, type ReplyButton } from "./replies.ts";
 import type { Connections } from "./connections.ts";
 import { callbackPath, ConnectionRequired } from "./connections.ts";
@@ -10,7 +11,7 @@ import {
   type Job,
   type Policy,
 } from "./inbox.ts";
-import { messageForJob } from "./telegram.ts";
+import { wantsFileSpeech, messageForJob } from "./telegram.ts";
 import { Sessions, isCompaction } from "./sessions.ts";
 import type { EveAssistant } from "./eve.ts";
 import { decodeJwt } from "jose";
@@ -29,6 +30,7 @@ interface Options {
     Partial<Pick<EveAssistant, "writeAttempt" | "operationState">>;
   gateway: Gateway;
   voice?: typeof sendVoice;
+  readFile?: typeof readTextFile;
   log?: Pick<Console, "info" | "error">;
   stageAttachment?: (job: Job, token: string) => Promise<string>;
 }
@@ -376,6 +378,7 @@ export class Worker {
     job.done = true;
     job.text = "";
     delete job.message;
+    delete job.textFile;
     delete job.attachment;
     delete job.attachmentId;
     delete job.reply;
@@ -389,9 +392,60 @@ export class Worker {
       JSON.stringify({ event: "assistant_delivered", updateId: job.id }),
     );
   }
+  private async speakFile(job: Job) {
+    if (!wantsFileSpeech(job.text))
+      return "Reply to the .txt file with “read this aloud” to hear it as a voice note.";
+    const tooLong =
+      "Please split the file into sections of up to 20,000 characters.";
+    if (job.textFile!.size > fileCharacterLimit * 4) return tooLong;
+    let text: string;
+    try {
+      text = await (this.options.readFile ?? readTextFile)(
+        job,
+        this.options.secret,
+      );
+    } catch {
+      return "I couldn’t read the file. Please resend a non-empty UTF-8 .txt file.";
+    }
+    if (Array.from(text).length > fileCharacterLimit) return tooLong;
+    const parts = voiceParts(text);
+    for (let i = job.deliveredParts ?? 0; i < parts.length; i++) {
+      if (this.stopping) return;
+      try {
+        await (this.options.voice ?? sendVoice)(
+          job,
+          parts[i],
+          this.options.secret,
+        );
+      } catch {
+        this.log.error(
+          JSON.stringify({
+            event: "assistant_voice_failed",
+            updateId: job.id,
+            part: i + 1,
+          }),
+        );
+        return `I couldn’t send voice note ${i + 1} of ${parts.length}. Please try again.`;
+      }
+      job.deliveredParts = i + 1;
+      this.options.inbox.save(job);
+    }
+    this.finish(job);
+  }
   private async process(job: Job): Promise<void> {
     if (job.reply !== undefined) {
       await this.deliver(job);
+      return;
+    }
+    if (job.textFile) {
+      const error = await this.speakFile(job);
+      if (error) {
+        job.control = true;
+        job.reply = error;
+        delete job.deliveredParts;
+        this.options.inbox.save(job);
+        await this.deliver(job);
+      }
       return;
     }
     const interruptedWrite = this.options.assistant.writeAttempt?.(

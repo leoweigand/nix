@@ -972,3 +972,71 @@ test("read-aloud requests speak quoted or inline text without executing it", asy
     f.cleanup();
   }
 });
+
+test("private .txt captions and replies read the file in order without invoking tools", async () => {
+  const f = fixture();
+  try {
+    const document = {
+      file_id: "file_123",
+      file_size: 3000,
+      file_name: "Hello.TXT",
+      mime_type: "text/plain",
+    };
+    const spoken: string[] = [];
+    let downloads = 0;
+    const worker = new Worker({
+      ...f.options,
+      readFile: async (job, secret) => {
+        assert.equal(job.textFile?.fileId, "file_123");
+        assert.equal(secret, "test-secret");
+        downloads++;
+        return "A".repeat(1200) + ".\n" + "🦊".repeat(400);
+      },
+      voice: async (_job, text) => {
+        spoken.push(text);
+      },
+    });
+    const messages = [
+      { document },
+      { document, caption: "Read it out" },
+      {
+        text: "Can you read this file aloud for me?",
+        reply_to_message: { document },
+      },
+      { text: "speak this", reply_to_message: { document } },
+      { document, caption: "don't read this aloud" },
+    ];
+    for (const [i, fields] of messages.entries()) {
+      const response = await worker.handle(
+        new Request("http://localhost/inbox", {
+          method: "POST",
+          headers: { "x-assistant-secret": "test-secret" },
+          body: JSON.stringify({
+            update_id: 50 + i,
+            message: {
+              message_id: 60 + i,
+              chat: { type: "private", id: 123 },
+              from: { id: 123 },
+              ...fields,
+            },
+          }),
+        }),
+      );
+      assert.equal(response.status, 204);
+      await worker.drain();
+    }
+    await new Promise<void>((resolve) => setImmediate(resolve));
+    assert.equal(downloads, 3);
+    assert.deepEqual(
+      spoken,
+      Array(3)
+        .fill(["A".repeat(1200) + ".", "🦊".repeat(400)])
+        .flat(),
+    );
+    assert.equal(f.messages.length, 2);
+    assert.equal(f.modelCalls.length, 0);
+    assert(f.inbox.jobs().every((j) => j.done && !j.textFile && !j.replyParts));
+  } finally {
+    f.cleanup();
+  }
+});
