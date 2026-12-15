@@ -956,3 +956,35 @@ test("Now links become Mini App buttons only in the owner's private chat", async
   assert(sent.menu_button.web_app.url === cfg.nowLauncherUrl);
   assert(sent.menu_button.text === "Apps");
 });
+
+test("assistant voice requires authentication and replies in the original topic", async () => {
+  const t = handler(config({ assistantEnabled: true }));
+  const form = new FormData();
+  form.set("to", "alerts");
+  form.set("voice", new File(["audio"], "reply.mp3", { type: "audio/mpeg" }));
+  const send = (secret: string, id = "42") =>
+    t.handler(
+      new Request("http://gateway/v1/assistant-voice", {
+        method: "POST",
+        headers: {
+          "x-assistant-secret": secret,
+          "x-message-id": id,
+          "x-topic-id": "7",
+        },
+        body: form,
+      }),
+    );
+  assert((await send("wrong")).status === 403);
+  assert((await send("test-webhook-secret", "0")).status === 400);
+  assert((await send("test-webhook-secret")).status === 201);
+  assert(
+    t.calls.length === 1 && String(t.calls[0].input).endsWith("/sendVoice"),
+  );
+  const data = t.calls[0].init?.body;
+  assert(
+    data instanceof FormData &&
+      data.get("chat_id") === "42" &&
+      data.get("message_thread_id") === "7",
+  );
+  assert(JSON.parse(String(data.get("reply_parameters"))).message_id === 42);
+});

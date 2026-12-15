@@ -128,6 +128,14 @@ in
       }
     ];
     users.groups.leolab-assistant = { };
+    services.onepassword-secrets.secrets.assistantFishApiKey = {
+      reference = "op://Homelab/fish.audio/credential";
+      owner = "root";
+      group = "root";
+      mode = "0400";
+      services = [ "leolab-assistant" ];
+    };
+
     services.onepassword-secrets.secrets.assistantExaApiKey = {
       reference = "op://Homelab/MCP Server/EXA_API_KEY";
       owner = "root";
@@ -162,6 +170,7 @@ in
         Group = "leolab-assistant";
         EnvironmentFile = config.services.onepassword-secrets.secretPaths.notificationGatewayEnv;
         LoadCredential = [
+          "fish-api-key:${config.services.onepassword-secrets.secretPaths.assistantFishApiKey}"
           "exa-api-key:${config.services.onepassword-secrets.secretPaths.assistantExaApiKey}"
         ]
         ++ lib.optional miniAppEnabled "pocket-id-api-key:${config.services.onepassword-secrets.secretPaths.assistantPocketIdApiKey}";

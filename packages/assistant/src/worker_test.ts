@@ -891,3 +891,39 @@ test("app replies get a launch button even when the model omits presentation too
     f.cleanup();
   }
 });
+
+test("voice is opt-in per message and falls back to text on failure", async () => {
+  const f = fixture();
+  try {
+    f.casual();
+    const calls: number[] = [];
+    const worker = new Worker({
+      ...f.options,
+      voice: async (job, text, secret) => {
+        assert.equal(secret, "test-secret");
+        assert.equal(text, "Dune (2021), available");
+        calls.push(job.messageId);
+        if (job.messageId === 3) throw new Error("offline");
+      },
+    });
+    for (const [i, text] of [
+      "/voice look up Dune",
+      "how do I send a voice note?",
+      "Reply with a voice note: look up Dune",
+      "/voice",
+    ].entries()) {
+      f.inbox.enqueue({ ...f.job(i + 1), text });
+      await worker.drain();
+    }
+    assert.deepEqual(calls, [1, 3]);
+    assert.equal(f.modelCalls.length, 3);
+    assert.deepEqual(
+      f.messages
+        .filter((m) => m.endpoint === "/v1/assistant-replies")
+        .map((m) => m.body.message_id),
+      [2, 3, 4],
+    );
+  } finally {
+    f.cleanup();
+  }
+});

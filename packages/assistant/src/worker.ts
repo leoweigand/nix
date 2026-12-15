@@ -1,3 +1,4 @@
+import { sendVoice, voicePrompt } from "./voice.ts";
 import { cardMarkdown, type ReplyButton } from "./replies.ts";
 import type { Connections } from "./connections.ts";
 import { callbackPath, ConnectionRequired } from "./connections.ts";
@@ -27,6 +28,7 @@ interface Options {
   assistant: Pick<EveAssistant, "answer"> &
     Partial<Pick<EveAssistant, "writeAttempt" | "operationState">>;
   gateway: Gateway;
+  voice?: typeof sendVoice;
   log?: Pick<Console, "info" | "error">;
   stageAttachment?: (job: Job, token: string) => Promise<string>;
 }
@@ -305,12 +307,41 @@ export class Worker {
     }
     for (let i = job.deliveredParts ?? 0; i < job.replyParts!.length; i++) {
       const part = job.replyParts![i];
-      await this.reply(
-        job,
-        part.text,
-        job.generated === true,
-        part.buttons ?? [],
-      );
+      let spoken = false;
+      if (
+        job.generated &&
+        voicePrompt(job, this.options.policy.botUsername) &&
+        job.replyParts!.length === 1 &&
+        !part.buttons?.length &&
+        part.text.length <= 2000 &&
+        !/https?:\/\/|```/.test(part.text)
+      ) {
+        try {
+          await (this.options.voice ?? sendVoice)(
+            job,
+            part.text
+              .replace(/^🐾\s*/, "")
+              .replaceAll("**", "")
+              .replaceAll("`", ""),
+            this.options.secret,
+          );
+          spoken = true;
+        } catch {
+          this.log.error(
+            JSON.stringify({
+              event: "assistant_voice_failed",
+              updateId: job.id,
+            }),
+          );
+        }
+      }
+      if (!spoken)
+        await this.reply(
+          job,
+          part.text,
+          job.generated === true,
+          part.buttons ?? [],
+        );
       job.deliveredParts = i + 1;
       this.options.inbox.save(job);
       this.recordReply(job, i);
@@ -367,13 +398,17 @@ export class Worker {
       this.options.inbox.save(job);
     }
     const command = this.command(job);
+    const prompt = voicePrompt(job, this.options.policy.botUsername);
     if (job.kind === "notification") {
       this.prepare(job);
       this.options.sessions.record(job.session!, messageForJob(job));
       this.finish(job);
       return;
     }
-    if (command === "/session") {
+    if (prompt === "") {
+      job.control = true;
+      job.reply = "Use /voice followed by your question.";
+    } else if (command === "/session") {
       job.control = true;
       job.reply = this.options.sessions.status(
         messageForJob(job).conversationId,
@@ -397,7 +432,7 @@ export class Worker {
     if (command === "/start" || command === "/help") {
       job.control = true;
       job.reply =
-        "Hi! Ask me to find a document, file a PDF/photo in our private chat, save or find your bookmarks, inspect or control your lights and blinds, look up a film or request a movie or TV season. I'll send you a private Pocket ID link when I need MCP access. /connect connects or renews your account; /clear starts a new conversation; /session shows the current session. Sessions restart after twenty conversation messages or ten minutes of inactivity.";
+        "Hi! Ask me to find a document, file a PDF/photo in our private chat, save or find your bookmarks, inspect or control your lights and blinds, look up a film or request a movie or TV season. I'll send you a private Pocket ID link when I need MCP access. Use /voice followed by your question for a voice note. /connect connects or renews your account; /clear starts a new conversation; /session shows the current session. Sessions restart after twenty conversation messages or ten minutes of inactivity.";
     } else if (job.control) {
       // Deterministic commands do not invoke the model or consume the conversation budget.
     } else if (job.writeAttempted) {
@@ -457,8 +492,13 @@ export class Worker {
       const timer = setInterval(() => void typing(), 4500);
       let needsConnection = false;
       try {
+        const input = messageForJob(job);
+        if (prompt)
+          input.text =
+            "Write a short spoken answer in plain text for a voice note. The host handles speech. Answer this request: " +
+            prompt;
         const result = await this.options.assistant.answer(
-          messageForJob(job),
+          input,
           job.session!,
           token,
           (attempt) => {

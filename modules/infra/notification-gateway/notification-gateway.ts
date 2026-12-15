@@ -514,6 +514,7 @@ async function handleMedia(
   config: GatewayConfig,
   dependencies: GatewayDependencies,
   kind: MediaKind,
+  reply?: { messageId: number; topicId?: number },
 ): Promise<Response> {
   if (request.method !== "POST") {
     return new Response(null, { status: 400 });
@@ -524,12 +525,28 @@ async function handleMedia(
     if (!destination) {
       return new Response(null, { status: 503 });
     }
+    if (
+      reply &&
+      (!notification.destination || !(notification.media instanceof File))
+    )
+      return new Response(null, { status: 400 });
     const mediaConfig = MEDIA[kind];
     let body: FormData | Record<string, unknown>;
     if (notification.media instanceof File) {
       body = new FormData();
       body.set("chat_id", destination.chatId);
       body.set(mediaConfig.telegramField, notification.media);
+      if (reply) {
+        body.set(
+          "reply_parameters",
+          JSON.stringify({
+            message_id: reply.messageId,
+            allow_sending_without_reply: true,
+          }),
+        );
+        if (reply.topicId !== undefined)
+          body.set("message_thread_id", String(reply.topicId));
+      }
       if (notification.caption !== undefined) {
         body.set("caption", notification.caption);
       }
@@ -551,13 +568,14 @@ async function handleMedia(
     if (!isRecord(result) || typeof result.message_id !== "number") {
       return new Response(null, { status: 502 });
     }
-    recordNotification(
-      config,
-      dependencies,
-      destination.chatId,
-      result.message_id,
-      `[${kind} message]${notification.caption ? " " + notification.caption : ""}`,
-    );
+    if (!reply)
+      recordNotification(
+        config,
+        dependencies,
+        destination.chatId,
+        result.message_id,
+        `[${kind} message]${notification.caption ? " " + notification.caption : ""}`,
+      );
     return Response.json(
       { to: destination.name, message_id: result.message_id },
       { status: 201 },
@@ -1105,6 +1123,28 @@ export function createHandler(
     }
     if (pathname === "/v1/assistant-attachments")
       return handleAssistantAttachment(request, config, dependencies);
+    if (pathname === "/v1/assistant-voice") {
+      if (
+        !config.assistantEnabled ||
+        request.headers.get("x-assistant-secret") !== config.webhookSecret
+      )
+        return new Response(null, { status: 403 });
+      const messageId = Number(request.headers.get("x-message-id"));
+      const topicId = request.headers.has("x-topic-id")
+        ? Number(request.headers.get("x-topic-id"))
+        : undefined;
+      if (
+        !Number.isSafeInteger(messageId) ||
+        messageId < 1 ||
+        (topicId !== undefined &&
+          (!Number.isSafeInteger(topicId) || topicId < 1))
+      )
+        return new Response(null, { status: 400 });
+      return handleMedia(request, config, dependencies, "voice", {
+        messageId,
+        topicId,
+      });
+    }
     if (pathname === "/v1/assistant-replies") {
       return await handleAssistantReply(request, config, dependencies);
     }
