@@ -1,3 +1,4 @@
+import type { ConversationMessage } from "./conversation.ts";
 import { fileCharacterLimit, readTextFile } from "./attachments.ts";
 import { voiceParts, readAloud, sendVoice, voicePrompt } from "./voice.ts";
 import { cardMarkdown, type ReplyButton } from "./replies.ts";
@@ -392,22 +393,28 @@ export class Worker {
       JSON.stringify({ event: "assistant_delivered", updateId: job.id }),
     );
   }
-  private async speakFile(job: Job) {
-    if (!wantsFileSpeech(job.text))
-      return "Reply to the .txt file with “read this aloud” to hear it as a voice note.";
-    const tooLong =
+  private async loadTextFile(
+    job: Job,
+  ): Promise<{ content: string } | { error: string }> {
+    const error =
       "Please split the file into sections of up to 20,000 characters.";
-    if (job.textFile!.size > fileCharacterLimit * 4) return tooLong;
-    let text: string;
+    if (job.textFile!.size > fileCharacterLimit * 4) return { error };
     try {
-      text = await (this.options.readFile ?? readTextFile)(
+      const content = await (this.options.readFile ?? readTextFile)(
         job,
         this.options.secret,
       );
+      return Array.from(content).length > fileCharacterLimit
+        ? { error }
+        : { content };
     } catch {
-      return "I couldn’t read the file. Please resend a non-empty UTF-8 .txt file.";
+      return {
+        error:
+          "I couldn’t read the file. Please resend a non-empty UTF-8 .txt file.",
+      };
     }
-    if (Array.from(text).length > fileCharacterLimit) return tooLong;
+  }
+  private async speakFile(job: Job, text: string) {
     const parts = voiceParts(text);
     for (let i = job.deliveredParts ?? 0; i < parts.length; i++) {
       if (this.stopping) return;
@@ -437,17 +444,6 @@ export class Worker {
       await this.deliver(job);
       return;
     }
-    if (job.textFile) {
-      const error = await this.speakFile(job);
-      if (error) {
-        job.control = true;
-        job.reply = error;
-        delete job.deliveredParts;
-        this.options.inbox.save(job);
-        await this.deliver(job);
-      }
-      return;
-    }
     const interruptedWrite = this.options.assistant.writeAttempt?.(
       messageForJob(job),
     );
@@ -464,7 +460,10 @@ export class Worker {
       this.finish(job);
       return;
     }
-    const passage = readAloud(job, this.options.policy.botUsername);
+    const speakFile = job.textFile && wantsFileSpeech(job.text);
+    const passage = job.textFile
+      ? undefined
+      : readAloud(job, this.options.policy.botUsername);
     if (passage !== undefined) {
       job.control = true;
       if (!passage)
@@ -476,7 +475,7 @@ export class Worker {
         job.readAloud = true;
         job.reply = passage;
       }
-    } else if (prompt === "") {
+    } else if (prompt === "" && !speakFile) {
       job.control = true;
       job.reply = "Use /voice followed by your question.";
     } else if (command === "/session") {
@@ -503,7 +502,7 @@ export class Worker {
     if (command === "/start" || command === "/help") {
       job.control = true;
       job.reply =
-        "Hi! Ask me to find a document, file a PDF/photo in our private chat, save or find your bookmarks, inspect or control your lights and blinds, look up a film or request a movie or TV season. I'll send you a private Pocket ID link when I need MCP access. Use /voice followed by your question for a voice note. /connect connects or renews your account; /clear starts a new conversation; /session shows the current session. Sessions restart after twenty conversation messages or ten minutes of inactivity.";
+        "Hi! Send a .txt file in our private chat and ask me about it. Ask me to find a document, file a PDF/photo in our private chat, save or find your bookmarks, inspect or control your lights and blinds, look up a film or request a movie or TV season. I'll send you a private Pocket ID link when I need MCP access. Use /voice followed by your question for a voice note. /connect connects or renews your account; /clear starts a new conversation; /session shows the current session. Sessions restart after twenty conversation messages or ten minutes of inactivity.";
     } else if (job.control) {
       // Deterministic commands do not invoke the model or consume the conversation budget.
     } else if (job.writeAttempted) {
@@ -516,12 +515,36 @@ export class Worker {
         job.writeOperation,
       );
     } else {
-      this.prepare(job);
-      const token = await this.options.connections.token(job.senderId);
+      const token = speakFile
+        ? undefined
+        : await this.options.connections.token(job.senderId);
       if (job.waitingForAuth && !token) {
         await this.connect(job);
         return;
       }
+      let textFile: ConversationMessage["textFile"];
+      if (job.textFile) {
+        const file = await this.loadTextFile(job);
+        if ("error" in file || speakFile) {
+          const error =
+            "error" in file
+              ? file.error
+              : await this.speakFile(job, file.content);
+          if (error) {
+            job.control = true;
+            job.reply = error;
+            delete job.deliveredParts;
+            this.options.inbox.save(job);
+            await this.deliver(job);
+          }
+          return;
+        }
+        textFile = {
+          filename: job.textFile.filename ?? "attachment.txt",
+          content: file.content,
+        };
+      }
+      this.prepare(job);
       if (job.waitingForAuth) {
         delete job.waitingForAuth;
         this.options.inbox.save(job);
@@ -554,7 +577,9 @@ export class Worker {
           return;
         }
       }
-      this.options.sessions.record(job.session!, messageForJob(job));
+      const input = messageForJob(job);
+      if (textFile) input.textFile = textFile;
+      this.options.sessions.record(job.session!, input);
       const typing = () =>
         this.options
           .gateway("/v1/typing", { to: job.destination })
@@ -563,7 +588,6 @@ export class Worker {
       const timer = setInterval(() => void typing(), 4500);
       let needsConnection = false;
       try {
-        const input = messageForJob(job);
         if (prompt)
           input.text =
             "Write a short spoken answer in plain text for a voice note. The host handles speech. Answer this request: " +

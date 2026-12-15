@@ -12,6 +12,7 @@ export interface ConversationMessage {
   at: number;
   kind: "human" | "notification";
   quote?: Quote;
+  textFile?: { filename: string; content: string };
   attachment?: { attachmentId: string; filename: string };
 }
 export function messageContent(message: ConversationMessage): string {
@@ -24,6 +25,7 @@ export function messageContent(message: ConversationMessage): string {
     time: new Date(message.at).toISOString(),
     audience: message.audience,
     text: message.text,
+    ...(message.textFile ? { attached_text_file: message.textFile } : {}),
     ...(message.attachment ? { attachment: message.attachment } : {}),
     ...(message.quote ? { quoted_message: message.quote } : {}),
   });

@@ -217,7 +217,7 @@ test("text uploads cannot be read in groups or by another sender", () => {
     eligibleJob(
       update({ text: "hello", reply_to_message: { document } }),
       policy,
-    )?.textFile,
-    undefined,
+    )?.textFile?.filename,
+    "hello.txt",
   );
 });

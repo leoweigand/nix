@@ -35,6 +35,7 @@ function textDocument(value: unknown) {
     return;
   return {
     fileId: value.file_id,
+    filename: value.file_name.slice(0, 200),
     size: typeof value.file_size === "number" ? value.file_size : 0,
   };
 }
@@ -54,7 +55,6 @@ export function eligibleJob(update: unknown, policy: Policy): Job | undefined {
     (!m.document &&
     !m.photo &&
     typeof m.text === "string" &&
-    wantsFileSpeech(m.text) &&
     record(m.reply_to_message)
       ? textDocument(m.reply_to_message.document)
       : undefined);
@@ -111,7 +111,7 @@ export function eligibleJob(update: unknown, policy: Policy): Job | undefined {
       : typeof m.caption === "string"
         ? m.caption
         : textFile
-          ? "[Text file attached]"
+          ? "[Text file attached without a request. Ask what the user wants to do with it.]"
           : attachment
             ? "[Attachment received without filing instructions. Ask what the user wants to do with it.]"
             : "";

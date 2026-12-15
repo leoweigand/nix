@@ -57,8 +57,8 @@ export async function readTextFile(job: Job, secret: string, request = fetch) {
     fileCharacterLimit * 4,
     request,
   );
-  const text = new TextDecoder("utf-8", { fatal: true }).decode(bytes).trim();
-  if (!text || /[\x00-\x08\x0e-\x1f]/.test(text))
+  const text = new TextDecoder("utf-8", { fatal: true }).decode(bytes);
+  if (!text.trim() || /[\x00-\x08\x0e-\x1f]/.test(text))
     throw new Error("Invalid text file");
   return text;
 }

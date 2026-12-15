@@ -178,6 +178,7 @@ for (const interruption of process.env.EVE_LIVE_TEST === "1"
       const ref = sessions.select("fixture", Date.now());
       const message = {
         eventId: "human-fixture",
+        textFile: { filename: "example.txt", content: "FILE_CONTEXT_MARKER" },
         conversationId: "fixture",
         author: "Leo",
         text: "Please ask the coder to write a TypeScript constant named answer with value 42 and a CODER_VERIFIED comment. Report the result and include the comment marker. Do not use other tools.",
@@ -304,6 +305,7 @@ for (const interruption of process.env.EVE_LIVE_TEST === "1"
         );
         const followup = {
           ...message,
+          textFile: undefined,
           eventId: "human-followup",
           text: "What did the coder return? Include its CODER_VERIFIED marker. Do not delegate again.",
         };
@@ -341,6 +343,10 @@ for (const interruption of process.env.EVE_LIVE_TEST === "1"
         assert.match(continuedText, /CODER_VERIFIED/, logs);
         if (interruption === "after-reply")
           assert.match(continuedText, /HOST_DELIVERED_ONLY/);
+        assert.match(
+          JSON.stringify(calls.at(-1)?.messages),
+          /FILE_CONTEXT_MARKER/,
+        );
         assert.equal(
           calls.length,
           before + 1,
