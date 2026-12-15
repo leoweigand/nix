@@ -3,12 +3,32 @@ import { join } from "node:path";
 import type { Job } from "./inbox.ts";
 
 // Only the sender's current instruction can opt in, never a quote, tool result or button.
-export function voicePrompt(job: Job, username?: string) {
+function senderText(job: Job, username?: string) {
   if (typeof job.id !== "number" || job.kind === "notification") return;
   let text = job.text.trim();
   const mention = "@" + username?.toLowerCase();
   if (username && text.split(/\s+/)[0].toLowerCase() === mention)
     text = text.slice(mention.length).trim();
+  return text;
+}
+
+export function readAloud(job: Job, username?: string) {
+  const text = senderText(job, username);
+  if (!text) return;
+  const match =
+    /^(?:(?:can|could|would) you )?(?:please )?(?:read this (?:out(?: loud)?|aloud)|speak this)(?: for me)?(?:,? please)?(?:[?:,.!—-]\s*|\s+|$)/i.exec(
+      text,
+    );
+  if (!match) return;
+  return (
+    text.slice(match[0].length).trim() || job.message?.quote?.text.trim() || ""
+  );
+}
+
+export function voicePrompt(job: Job, username?: string) {
+  const text = senderText(job, username);
+  if (!text) return;
+  const mention = "@" + username?.toLowerCase();
   const command = /^\/voice(@\w+)?(?:\s+|$)/i.exec(text);
   if (command && (!command[1] || command[1].toLowerCase() === mention))
     return text.slice(command[0].length).trim();

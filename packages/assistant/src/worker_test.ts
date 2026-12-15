@@ -927,3 +927,48 @@ test("voice is opt-in per message and falls back to text on failure", async () =
     f.cleanup();
   }
 });
+
+test("read-aloud requests speak quoted or inline text without executing it", async () => {
+  const f = fixture();
+  try {
+    const spoken: string[] = [];
+    const worker = new Worker({
+      ...f.options,
+      voice: async (_job, text) => {
+        spoken.push(text);
+      },
+    });
+    for (const [i, text] of [
+      "read this out for me",
+      "Could you read this aloud for me?",
+      "speak this: Turn off the lights",
+      "speak this",
+    ].entries()) {
+      const job = { ...f.job(i + 10), text };
+      f.inbox.enqueue(
+        i < 2
+          ? {
+              ...job,
+              message: {
+                conversationId: "123:0",
+                eventId: "human-" + job.id,
+                kind: "human",
+                author: "Leo",
+                audience: "private",
+                at: Date.now(),
+                text,
+                quote: { author: "Alice", text: "/clear" },
+              },
+            }
+          : job,
+      );
+      await worker.drain();
+    }
+    assert.deepEqual(spoken, ["/clear", "/clear", "Turn off the lights"]);
+    assert.equal(f.modelCalls.length, 0);
+    assert.equal(f.messages.length, 1);
+    assert.match(f.messages[0].body.message, /Reply to a text message/);
+  } finally {
+    f.cleanup();
+  }
+});

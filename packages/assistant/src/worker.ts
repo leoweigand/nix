@@ -1,4 +1,4 @@
-import { sendVoice, voicePrompt } from "./voice.ts";
+import { readAloud, sendVoice, voicePrompt } from "./voice.ts";
 import { cardMarkdown, type ReplyButton } from "./replies.ts";
 import type { Connections } from "./connections.ts";
 import { callbackPath, ConnectionRequired } from "./connections.ts";
@@ -309,20 +309,23 @@ export class Worker {
       const part = job.replyParts![i];
       let spoken = false;
       if (
-        job.generated &&
-        voicePrompt(job, this.options.policy.botUsername) &&
-        job.replyParts!.length === 1 &&
-        !part.buttons?.length &&
-        part.text.length <= 2000 &&
-        !/https?:\/\/|```/.test(part.text)
+        job.readAloud ||
+        (job.generated &&
+          voicePrompt(job, this.options.policy.botUsername) &&
+          job.replyParts!.length === 1 &&
+          !part.buttons?.length &&
+          part.text.length <= 2000 &&
+          !/https?:\/\/|```/.test(part.text))
       ) {
         try {
           await (this.options.voice ?? sendVoice)(
             job,
-            part.text
-              .replace(/^🐾\s*/, "")
-              .replaceAll("**", "")
-              .replaceAll("`", ""),
+            job.readAloud
+              ? part.text
+              : part.text
+                  .replace(/^🐾\s*/, "")
+                  .replaceAll("**", "")
+                  .replaceAll("`", ""),
             this.options.secret,
           );
           spoken = true;
@@ -338,7 +341,9 @@ export class Worker {
       if (!spoken)
         await this.reply(
           job,
-          part.text,
+          job.readAloud
+            ? "I couldn’t send the voice note. Please try again."
+            : part.text,
           job.generated === true,
           part.buttons ?? [],
         );
@@ -405,7 +410,19 @@ export class Worker {
       this.finish(job);
       return;
     }
-    if (prompt === "") {
+    const passage = readAloud(job, this.options.policy.botUsername);
+    if (passage !== undefined) {
+      job.control = true;
+      if (!passage)
+        job.reply =
+          "Reply to a text message or put the text after “speak this:”.";
+      else if (passage.length > 2000)
+        job.reply = "Please send up to 2,000 characters at a time.";
+      else {
+        job.readAloud = true;
+        job.reply = passage;
+      }
+    } else if (prompt === "") {
       job.control = true;
       job.reply = "Use /voice followed by your question.";
     } else if (command === "/session") {

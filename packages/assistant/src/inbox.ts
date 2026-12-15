@@ -24,6 +24,7 @@ export interface Job {
   session?: SessionRef;
   noticeSent?: boolean;
   generated?: boolean;
+  readAloud?: boolean;
   control?: boolean;
   chatId: string;
   senderId: string;
