@@ -1,3 +1,4 @@
+import { sendEmail, type Email } from "./email.ts";
 import { ContextOutbox, type NotificationContext } from "./context-outbox.ts";
 import { restrictedFetch } from "../../runtime/network.ts";
 import { createWebServer } from "../../runtime/http.ts";
@@ -28,9 +29,14 @@ const MEDIA = {
 };
 type MediaKind = keyof typeof MEDIA;
 
+interface Receiver {
+  telegram?: string;
+  email?: string;
+}
+
 export interface GatewayConfig {
   telegramBotToken: string;
-  destinations: Map<string, string>;
+  destinations: Map<string, Receiver>;
   defaultDestination?: string;
   webhookSecret: string;
   webhookUrl: string;
@@ -41,11 +47,13 @@ export interface GatewayConfig {
 interface GatewayDependencies {
   fetch: typeof fetch;
   log: Pick<Console, "info" | "warn" | "error">;
+  sendEmail?: (email: Email) => Promise<boolean>;
   recordContext?: (event: NotificationContext) => void;
 }
 
 const defaultDependencies: GatewayDependencies = {
   fetch: automationFetch,
+  sendEmail,
   log: console,
 };
 
@@ -63,6 +71,7 @@ function requiredEnvironment(
 function runtimeEnvironment(): Record<string, string | undefined> {
   return {
     TELEGRAM_BOT_TOKEN: process.env["TELEGRAM_BOT_TOKEN"],
+    EMAIL_DESTINATIONS: process.env["EMAIL_DESTINATIONS"],
     TELEGRAM_DESTINATIONS: process.env["TELEGRAM_DESTINATIONS"],
     TELEGRAM_WEBHOOK_SECRET: process.env["TELEGRAM_WEBHOOK_SECRET"],
     TELEGRAM_WEBHOOK_URL: process.env["TELEGRAM_WEBHOOK_URL"],
@@ -74,23 +83,30 @@ function runtimeEnvironment(): Record<string, string | undefined> {
 export function loadConfig(
   environment: Record<string, string | undefined> = runtimeEnvironment(),
 ): GatewayConfig {
-  const destinations = new Map<string, string>();
-  for (const entry of (environment.TELEGRAM_DESTINATIONS ?? "").split(",")) {
-    if (!entry.trim()) {
-      continue;
+  const destinations = new Map<string, Receiver>();
+  for (const transport of ["telegram", "email"] as const) {
+    const key =
+      transport === "telegram" ? "TELEGRAM_DESTINATIONS" : "EMAIL_DESTINATIONS";
+    const seen = new Set<string>();
+    for (const entry of (environment[key] ?? "").split(",")) {
+      if (!entry.trim()) continue;
+      const separator = entry.indexOf(":");
+      const name = entry.slice(0, separator).trim();
+      const address = entry.slice(separator + 1).trim();
+      if (separator < 1 || !/^[a-z][a-z0-9_-]*$/.test(name) || !address)
+        throw new Error(`${key} entries must use name:address`);
+      if (
+        transport === "email" &&
+        !/^[a-zA-Z0-9._+-]+@[a-zA-Z0-9.-]+[.][a-zA-Z]{2,}$/.test(address)
+      )
+        throw new Error("Invalid email destination");
+      const receiver = destinations.get(name) ?? {};
+      if (receiver[transport] || seen.has(address))
+        throw new Error(`${key} names and addresses must be unique`);
+      receiver[transport] = address;
+      seen.add(address);
+      destinations.set(name, receiver);
     }
-    const separator = entry.indexOf(":");
-    const name = entry.slice(0, separator).trim();
-    const chatId = entry.slice(separator + 1).trim();
-    if (separator < 1 || !/^[a-z][a-z0-9_-]*$/.test(name) || !chatId) {
-      throw new Error("TELEGRAM_DESTINATIONS entries must use name:chat_id");
-    }
-    if (destinations.has(name) || [...destinations.values()].includes(chatId)) {
-      throw new Error(
-        "TELEGRAM_DESTINATIONS names and chat IDs must be unique",
-      );
-    }
-    destinations.set(name, chatId);
   }
   const webhookUrl = requiredEnvironment("TELEGRAM_WEBHOOK_URL", environment);
   if (new URL(webhookUrl).protocol !== "https:") {
@@ -193,6 +209,8 @@ function isRecord(value: unknown): value is Record<string, unknown> {
 }
 
 function notificationFrom(value: unknown): {
+  transport: "telegram" | "email";
+  subject?: string;
   message: string;
   destination?: string;
 } {
@@ -201,7 +219,13 @@ function notificationFrom(value: unknown): {
   }
 
   const keys = Object.keys(value);
-  if (keys.some((key) => key !== "message" && key !== "to")) {
+  const transport =
+    value.transport === undefined ? "telegram" : value.transport;
+  if (transport !== "telegram" && transport !== "email")
+    throw new TypeError("unknown transport");
+  const allowed = ["message", "transport", "to"];
+  if (transport === "email") allowed.push("subject");
+  if (keys.some((key) => !allowed.includes(key))) {
     throw new TypeError("request body has unknown fields");
   }
   if (typeof value.message !== "string" || !value.message.trim()) {
@@ -219,7 +243,20 @@ function notificationFrom(value: unknown): {
     throw new TypeError("to must be a valid destination name when provided");
   }
 
-  return { message: value.message, destination: value.to };
+  if (
+    value.subject !== undefined &&
+    (typeof value.subject !== "string" ||
+      !value.subject.trim() ||
+      value.subject.length > 200 ||
+      /[\x00-\x1f\x7f]/.test(value.subject))
+  )
+    throw new TypeError("invalid subject");
+  return {
+    message: value.message,
+    destination: value.to,
+    transport,
+    subject: value.subject,
+  };
 }
 
 function messageEditFrom(value: unknown): {
@@ -308,7 +345,7 @@ function destinationFor(
   requestedDestination: string | undefined,
 ): { name: string; chatId: string } | undefined {
   const name = requestedDestination ?? config.defaultDestination;
-  const chatId = name && config.destinations.get(name);
+  const chatId = name && config.destinations.get(name)?.telegram;
   return name && chatId ? { name, chatId } : undefined;
 }
 
@@ -398,6 +435,28 @@ async function handleNotification(
     const notification = notificationFrom(
       parseJson(await readBody(request, MAX_NOTIFICATION_BODY_BYTES)),
     );
+    if (notification.transport === "email") {
+      const name = notification.destination ?? config.defaultDestination;
+      const to = name && config.destinations.get(name)?.email;
+      if (!name || !to || !dependencies.sendEmail)
+        return new Response(null, { status: 503 });
+      try {
+        const accepted = await dependencies.sendEmail({
+          to,
+          subject: notification.subject ?? "LeoLab notification",
+          message: notification.message,
+        });
+        if (accepted)
+          return Response.json(
+            { to: name, transport: "email" },
+            { status: 201 },
+          );
+      } catch {
+        // SMTP errors may contain the recipient address and message text.
+      }
+      dependencies.log.warn("Email submission failed");
+      return new Response(null, { status: 502 });
+    }
     const destination = destinationFor(config, notification.destination);
     if (!destination) {
       dependencies.log.warn(
@@ -773,7 +832,11 @@ async function handleTelegramWebhook(
     return new Response(null, { status: 204 });
   }
   const sender = isRecord(message.from) ? message.from : undefined;
-  if (![...config.destinations.values()].includes(chatId)) {
+  if (
+    ![...config.destinations.values()].some(
+      (receiver) => receiver.telegram === chatId,
+    )
+  ) {
     dependencies.log.warn("Unknown Telegram chat", {
       chatId,
       chatType: chat.type,
@@ -827,7 +890,7 @@ async function handleAssistantReply(
       return new Response(null, { status: 401 });
     const chatId =
       typeof value.to === "string"
-        ? config.destinations.get(value.to)
+        ? config.destinations.get(value.to)?.telegram
         : undefined;
     if (
       !chatId ||
@@ -858,7 +921,8 @@ async function handleAssistantReply(
         !Number.isSafeInteger(value.message_thread_id)) ||
       (value.ephemeral_receiver !== undefined &&
         (typeof value.ephemeral_receiver !== "string" ||
-          value.ephemeral_receiver !== config.destinations.get("leo") ||
+          value.ephemeral_receiver !==
+            config.destinations.get("leo")?.telegram ||
           !/^\d+$/.test(value.ephemeral_receiver) ||
           !/^-\d+$/.test(chatId) ||
           chatId === value.ephemeral_receiver ||
@@ -980,7 +1044,10 @@ export function nowLaunchButton(
   chatId: string,
   config: GatewayConfig,
 ) {
-  if (!config.nowLauncherUrl || chatId !== config.destinations.get("leo"))
+  if (
+    !config.nowLauncherUrl ||
+    chatId !== config.destinations.get("leo")?.telegram
+  )
     return { url };
   const source = new URL(url);
   const launch = new URL(config.nowLauncherUrl);
@@ -1014,7 +1081,7 @@ export async function registerNowMenu(
       method: "POST",
       headers: { "content-type": "application/json" },
       body: JSON.stringify({
-        chat_id: config.destinations.get("leo"),
+        chat_id: config.destinations.get("leo")?.telegram,
         menu_button: {
           type: "web_app",
           text: "Apps",

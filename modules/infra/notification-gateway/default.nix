@@ -7,14 +7,22 @@
 
 let
   cfg = config.homelab.infra.notificationGateway;
+  emailEnabled = config.homelab.infra.smtpRelay.enable;
   serviceName = "notification-gateway";
   launcher = pkgs.callPackage ../../../packages/automation/launcher.nix { } {
     name = serviceName;
     script = "modules/infra/notification-gateway/notification-gateway.ts";
     bindPorts = [ cfg.port ];
     writePaths = lib.optional config.homelab.infra.assistant.enable "/var/lib/notification-gateway";
-    connectPorts = [ 443 ] ++ lib.optional config.homelab.infra.assistant.enable 9090;
+    connectPorts = [
+      443
+    ]
+    ++ lib.optional emailEnabled 2525
+    ++ lib.optional config.homelab.infra.assistant.enable 9090;
     environmentNames = [
+      "EMAIL_DESTINATIONS"
+      "NOTIFICATION_MSMTP"
+      "NOTIFICATION_FROM"
       "TELEGRAM_BOT_TOKEN"
       "TELEGRAM_DESTINATIONS"
       "TELEGRAM_WEBHOOK_SECRET"
@@ -28,7 +36,7 @@ let
 in
 {
   options.homelab.infra.notificationGateway = {
-    enable = lib.mkEnableOption "private Telegram notification gateway";
+    enable = lib.mkEnableOption "private Telegram and email notification gateway";
 
     port = lib.mkOption {
       type = lib.types.port;
@@ -70,7 +78,7 @@ in
       owner = "root";
       group = "root";
       mode = "0400";
-      services = [ serviceName ];
+      services = [ serviceName ] ++ lib.optional emailEnabled "smtp-relay";
     };
 
     homelab.infra.edge.webhookRoutes = lib.mkAfter [
@@ -91,13 +99,14 @@ in
     };
 
     systemd.services.${serviceName} = {
-      description = "Telegram notification gateway";
+      description = "Telegram and email notification gateway";
       wantedBy = [ "multi-user.target" ];
       after = [
         "network-online.target"
         "opnix-secrets.service"
-      ];
-      wants = [ "network-online.target" ];
+      ]
+      ++ lib.optional emailEnabled "smtp-relay.service";
+      wants = [ "network-online.target" ] ++ lib.optional emailEnabled "smtp-relay.service";
       requires = [ "opnix-secrets.service" ];
       serviceConfig = {
         ExecStart = "${launcher}/bin/${serviceName}";
@@ -106,6 +115,10 @@ in
           "TELEGRAM_ASSISTANT_ENABLED=${lib.boolToString config.homelab.infra.assistant.enable}"
           "NOTIFICATION_GATEWAY_PORT=${toString cfg.port}"
           "TELEGRAM_WEBHOOK_URL=https://webhooks.${config.homelab.baseDomain}${cfg.webhookPath}"
+        ]
+        ++ lib.optionals emailEnabled [
+          "NOTIFICATION_MSMTP=${lib.getExe pkgs.msmtp}"
+          "NOTIFICATION_FROM=notifications@${config.homelab.baseDomain}"
         ]
         ++ lib.optional config.homelab.infra.assistant.miniApp.enable "NOW_TELEGRAM_LAUNCH_URL=${config.homelab.infra.oauth2Proxy.issuerUrl}/now/telegram";
         DynamicUser = true;

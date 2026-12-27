@@ -21,8 +21,8 @@ function config(overrides: Partial<GatewayConfig> = {}): GatewayConfig {
   return {
     telegramBotToken: "test-token",
     destinations: new Map([
-      ["leo", "-100123"],
-      ["alerts", "42"],
+      ["leo", { telegram: "-100123" }],
+      ["alerts", { telegram: "42" }],
     ]),
     defaultDestination: "leo",
     webhookSecret: "test-webhook-secret",
@@ -334,7 +334,7 @@ test("the first destination is the default", () => {
     TELEGRAM_DESTINATIONS: "leo:42, alerts:-100123",
   });
   assert(gatewayConfig.defaultDestination === "leo");
-  assert(gatewayConfig.destinations.get("alerts") === "-100123");
+  assert(gatewayConfig.destinations.get("alerts")?.telegram === "-100123");
 });
 
 for (const media of [
@@ -745,8 +745,8 @@ test("assistant ephemeral replies are restricted to the owner in a different cha
     config({
       assistantEnabled: true,
       destinations: new Map([
-        ["leo", "123"],
-        ["group", "-456"],
+        ["leo", { telegram: "123" }],
+        ["group", { telegram: "-456" }],
       ]),
     }),
   );
@@ -916,7 +916,7 @@ test("assistant attachment download rejects oversized files and unsafe Telegram 
 
 test("Now links become Mini App buttons only in the owner's private chat", async () => {
   const cfg = config({
-    destinations: new Map([["leo", "123"]]),
+    destinations: new Map([["leo", { telegram: "123" }]]),
     nowLauncherUrl: "https://auth.leolab.party/now/telegram",
   });
   const app = "https://violet-iris.now.leolab.party/";

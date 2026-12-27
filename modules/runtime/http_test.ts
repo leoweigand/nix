@@ -10,7 +10,7 @@ import {
 
 const config: GatewayConfig = {
   telegramBotToken: "fake",
-  destinations: new Map([["leo", "42"]]),
+  destinations: new Map([["leo", { telegram: "42" }]]),
   defaultDestination: "leo",
   webhookSecret: "secret",
   webhookUrl: "https://example.org/telegram",
