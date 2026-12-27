@@ -132,6 +132,10 @@ test("MIME folds Unicode subjects and preserves plain text without extra headers
     "notifications@example.org",
   );
   const [headers, , body] = formatted.split("\r\n\r\n");
+  assert.equal(
+    headers.split("\r\n")[0],
+    "From: LeoLab <notifications@example.org>",
+  );
   assert.ok(!headers.includes("Bcc:"));
   const words = [...headers.matchAll(/=\?UTF-8\?B\?([^?]+)\?=/g)];
   assert.ok(words.every((m) => m[0].length <= 75));

@@ -73,7 +73,7 @@ export function formatEmail(email: Email, from: string): string {
     ];
   }
   return [
-    `From: ${from}`,
+    `From: LeoLab <${from}>`,
     `To: ${email.to}`,
     `Subject: ${encodeSubject(email.subject)}`,
     "MIME-Version: 1.0",
