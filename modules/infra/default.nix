@@ -16,6 +16,7 @@
     ./oauth2-proxy.nix
     ./pocket-id.nix
     ./reverse-proxy.nix
+    ./smtp-relay.nix
     ./tailscale.nix
   ];
 }

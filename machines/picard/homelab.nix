@@ -115,6 +115,8 @@ in
         passwordReference = "op://Homelab/Home Assistant/mqtt-password";
       };
 
+      smtpRelay.enable = true;
+
       notificationGateway = {
         enable = true;
         environmentReference = "op://Homelab/Notification Gateway/env";
