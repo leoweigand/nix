@@ -3,6 +3,7 @@
 {
   imports = [
     ./audiobookshelf.nix
+    ./ebooks.nix
     ./esphome.nix
     ./homeassistant.nix
     ./jellyfin.nix

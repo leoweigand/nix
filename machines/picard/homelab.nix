@@ -14,6 +14,8 @@ let
   backupPaths = {
     appdata = [
       "${mounts.fast}/appdata"
+      "${mounts.media}/library/ebooks"
+      "/var/lib/ebook-credentials"
       "/var/lib/private/cloudflare-publication" # DynamicUser's persistent route ownership state
       "/var/lib/private/leolab-mcp" # Private document ingestion receipts and expiring uploads
       "/var/lib/private/notification-gateway" # Delivered alerts waiting to enter assistant context
@@ -406,6 +408,24 @@ in
     };
 
     apps = {
+      grimmory = {
+        enable = true;
+        homepage = {
+          category = "Media";
+          name = "Grimmory";
+          icon = "mdi-bookshelf";
+          description = "Ebook library";
+        };
+      };
+      shelfmark = {
+        enable = true;
+        homepage = {
+          category = "Media";
+          name = "Shelfmark";
+          icon = "mdi-book-search";
+          description = "Find and request books";
+        };
+      };
       audiobookshelf = {
         enable = true;
         homepage = {
