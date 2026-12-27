@@ -19,7 +19,7 @@ buildNpmPackage {
       (lib.fileset.fileFilter (file: file.hasExt "ts") ../../modules)
     ];
   };
-  npmDepsHash = "sha256-RejFZAvKFZxiwByJDzN5TkIMgvYBh8trtmV1M4JHzCA=";
+  npmDepsHash = "sha256-Ie1D8KAF0Rd+fX6UxnPNpWZSzn9TXfgtmNJ80xAKwIA=";
   # The upstream chat adapter otherwise retries inference and omits cancellation.
   postConfigure = "patch -p1 < ${./openai-oauth.patch}";
   dontNpmBuild = true;

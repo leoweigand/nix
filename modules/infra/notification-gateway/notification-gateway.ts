@@ -1,3 +1,4 @@
+import { telegramText, type MessageFormat } from "./format.ts";
 import { sendEmail, type Email } from "./email.ts";
 import { ContextOutbox, type NotificationContext } from "./context-outbox.ts";
 import { restrictedFetch } from "../../runtime/network.ts";
@@ -84,9 +85,9 @@ export function loadConfig(
   environment: Record<string, string | undefined> = runtimeEnvironment(),
 ): GatewayConfig {
   const destinations = new Map<string, Receiver>();
-  for (const transport of ["telegram", "email"] as const) {
+  for (const channel of ["telegram", "email"] as const) {
     const key =
-      transport === "telegram" ? "TELEGRAM_DESTINATIONS" : "EMAIL_DESTINATIONS";
+      channel === "telegram" ? "TELEGRAM_DESTINATIONS" : "EMAIL_DESTINATIONS";
     const seen = new Set<string>();
     for (const entry of (environment[key] ?? "").split(",")) {
       if (!entry.trim()) continue;
@@ -96,14 +97,14 @@ export function loadConfig(
       if (separator < 1 || !/^[a-z][a-z0-9_-]*$/.test(name) || !address)
         throw new Error(`${key} entries must use name:address`);
       if (
-        transport === "email" &&
+        channel === "email" &&
         !/^[a-zA-Z0-9._+-]+@[a-zA-Z0-9.-]+[.][a-zA-Z]{2,}$/.test(address)
       )
         throw new Error("Invalid email destination");
       const receiver = destinations.get(name) ?? {};
-      if (receiver[transport] || seen.has(address))
+      if (receiver[channel] || seen.has(address))
         throw new Error(`${key} names and addresses must be unique`);
-      receiver[transport] = address;
+      receiver[channel] = address;
       seen.add(address);
       destinations.set(name, receiver);
     }
@@ -209,7 +210,8 @@ function isRecord(value: unknown): value is Record<string, unknown> {
 }
 
 function notificationFrom(value: unknown): {
-  transport: "telegram" | "email";
+  format: MessageFormat;
+  channel: "telegram" | "email";
   subject?: string;
   message: string;
   destination?: string;
@@ -219,12 +221,14 @@ function notificationFrom(value: unknown): {
   }
 
   const keys = Object.keys(value);
-  const transport =
-    value.transport === undefined ? "telegram" : value.transport;
-  if (transport !== "telegram" && transport !== "email")
-    throw new TypeError("unknown transport");
-  const allowed = ["message", "transport", "to"];
-  if (transport === "email") allowed.push("subject");
+  const channel = value.channel === undefined ? "telegram" : value.channel;
+  if (channel !== "telegram" && channel !== "email")
+    throw new TypeError("unknown channel");
+  const format = value.format === undefined ? "text" : value.format;
+  if (format !== "text" && format !== "markdown")
+    throw new TypeError("unknown format");
+  const allowed = ["message", "channel", "to", "format"];
+  if (channel === "email") allowed.push("subject");
   if (keys.some((key) => !allowed.includes(key))) {
     throw new TypeError("request body has unknown fields");
   }
@@ -254,26 +258,29 @@ function notificationFrom(value: unknown): {
   return {
     message: value.message,
     destination: value.to,
-    transport,
+    channel,
+    format,
     subject: value.subject,
   };
 }
 
 function messageEditFrom(value: unknown): {
   message: string;
+  format: MessageFormat;
   messageId: number;
   destination?: string;
 } {
   if (
     !isRecord(value) ||
     Object.keys(value).some(
-      (key) => !["message", "message_id", "to"].includes(key),
+      (key) => !["message", "message_id", "to", "format"].includes(key),
     )
   ) {
     throw new TypeError("request body has unknown fields");
   }
   const notification = notificationFrom({
     message: value.message,
+    format: value.format,
     to: value.to,
   });
   if (
@@ -291,10 +298,11 @@ async function sendTelegramMessage(
   dependencies: GatewayDependencies,
   chatId: string,
   message: string,
+  format: MessageFormat,
 ): Promise<number | undefined> {
   const result = await callTelegram(config, dependencies, "sendMessage", {
     chat_id: chatId,
-    text: message,
+    ...telegramText(message, format),
   });
   if (!isRecord(result) || typeof result.message_id !== "number") {
     return undefined;
@@ -435,7 +443,7 @@ async function handleNotification(
     const notification = notificationFrom(
       parseJson(await readBody(request, MAX_NOTIFICATION_BODY_BYTES)),
     );
-    if (notification.transport === "email") {
+    if (notification.channel === "email") {
       const name = notification.destination ?? config.defaultDestination;
       const to = name && config.destinations.get(name)?.email;
       if (!name || !to || !dependencies.sendEmail)
@@ -445,12 +453,10 @@ async function handleNotification(
           to,
           subject: notification.subject ?? "LeoLab notification",
           message: notification.message,
+          format: notification.format,
         });
         if (accepted)
-          return Response.json(
-            { to: name, transport: "email" },
-            { status: 201 },
-          );
+          return Response.json({ to: name, channel: "email" }, { status: 201 });
       } catch {
         // SMTP errors may contain the recipient address and message text.
       }
@@ -471,6 +477,7 @@ async function handleNotification(
       dependencies,
       destination.chatId,
       notification.message,
+      notification.format,
     );
     if (messageId === undefined) {
       return new Response(null, { status: 502 });
@@ -735,7 +742,7 @@ async function handleMessageEdit(
     const result = await callTelegram(config, dependencies, "editMessageText", {
       chat_id: destination.chatId,
       message_id: edit.messageId,
-      text: edit.message,
+      ...telegramText(edit.message, edit.format),
     });
     return new Response(null, { status: result === undefined ? 502 : 204 });
   } catch {

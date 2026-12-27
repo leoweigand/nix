@@ -988,3 +988,32 @@ test("assistant voice requires authentication and replies in the original topic"
   );
   assert(JSON.parse(String(data.get("reply_parameters"))).message_id === 42);
 });
+
+test("Markdown is converted to Telegram HTML for sends and edits", async () => {
+  const t = handler();
+  for (const edit of [false, true]) {
+    const response = await t.handler(
+      new Request(
+        "http://gateway/v1/" + (edit ? "messages/edit" : "notifications"),
+        {
+          method: "POST",
+          headers: { "content-type": "application/json" },
+          body: JSON.stringify({
+            ...(edit ? { message_id: 123 } : {}),
+            format: "markdown",
+            message:
+              "# Report\n\n1. *One*\n2. **Two**\n\n> A & B\n\n`abc`\n\n```\nx < y\n```\n\n[Open](https://example.org) [bad](javascript:alert) <img>",
+          }),
+        },
+      ),
+    );
+    assert(response.ok);
+    const body = JSON.parse(String(t.calls.at(-1)?.init?.body));
+    assert(body.parse_mode === "HTML");
+    assert(
+      body.text ===
+        '<b>Report</b>\n\n1. <i>One</i>\n2. <b>Two</b>\n\n<blockquote>A &amp; B</blockquote>\n\n<code>abc</code>\n\n<pre>x &lt; y</pre>\n\n<a href="https://example.org/">Open</a> bad &lt;img&gt;',
+      body.text,
+    );
+  }
+});

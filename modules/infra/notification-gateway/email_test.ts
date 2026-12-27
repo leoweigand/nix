@@ -43,25 +43,30 @@ function fixture(send?: (email: Email) => Promise<boolean>) {
 test("one receiver can select email or Telegram without cross-posting", async () => {
   const { messages, post, calls, contexts } = fixture();
   const r = await post({
-    transport: "email",
+    channel: "email",
     to: "leo",
     subject: "Books",
     message: "Ready",
   });
   assert.equal(r.status, 201);
-  assert.deepEqual(await r.json(), { transport: "email", to: "leo" });
+  assert.deepEqual(await r.json(), { channel: "email", to: "leo" });
   assert.deepEqual(messages, [
-    { to: "reader@example.org", subject: "Books", message: "Ready" },
+    {
+      to: "reader@example.org",
+      format: "text",
+      subject: "Books",
+      message: "Ready",
+    },
   ]);
   assert.equal(
-    (await post({ transport: "email", message: "Status" })).status,
+    (await post({ channel: "email", message: "Status" })).status,
     201,
   );
   assert.equal(messages[1].subject, "LeoLab notification");
   assert.equal(calls.length, 0);
   assert.equal(contexts.length, 0);
   const telegram = await post({
-    transport: "telegram",
+    channel: "telegram",
     to: "leo",
     message: "Ready",
   });
@@ -70,24 +75,27 @@ test("one receiver can select email or Telegram without cross-posting", async ()
   assert.equal(messages.length, 2);
 });
 
-test("reject unknown transports, raw addresses, header injection and unavailable routes", async () => {
+test("reject unknown channels, raw addresses, header injection and unavailable routes", async () => {
   const { messages, post, calls } = fixture();
   for (const fields of [
-    { transport: "sms" },
-    { transport: null },
+    { channel: "sms" },
+    { transport: "email" },
+    { format: null },
+    { format: "html" },
+    { channel: null },
     { subject: "email only" },
-    { transport: "email", subject: 42 },
-    { transport: "email", subject: "Hi\r\nBcc: other@example.org" },
-    { transport: "email", subject: "x".repeat(201) },
-    { transport: "email", to: "other@example.org" },
-    { transport: "email", from: "spoof@example.org" },
+    { channel: "email", subject: 42 },
+    { channel: "email", subject: "Hi\r\nBcc: other@example.org" },
+    { channel: "email", subject: "x".repeat(201) },
+    { channel: "email", to: "other@example.org" },
+    { channel: "email", from: "spoof@example.org" },
   ]) {
     assert.equal((await post({ ...fields, message: "test" })).status, 400);
   }
   for (const fields of [
-    { transport: "email", to: "group" },
+    { channel: "email", to: "group" },
     { to: "mail" },
-    { transport: "email", to: "missing" },
+    { channel: "email", to: "missing" },
   ]) {
     assert.equal((await post({ ...fields, message: "test" })).status, 503);
   }
@@ -101,7 +109,7 @@ test("SMTP failures return 502 without leaking details or retrying via Telegram"
     },
   ]) {
     const { post, calls } = fixture(send);
-    const response = await post({ message: "hello", transport: "email" });
+    const response = await post({ message: "hello", channel: "email" });
     assert.equal(response.status, 502);
     assert.equal(await response.text(), "");
     assert.equal(calls.length, 0);
@@ -123,7 +131,7 @@ test("MIME folds Unicode subjects and preserves plain text without extra headers
     { to: "a@example.org", subject, message: "Hi\n.\nBcc: other@example.org" },
     "notifications@example.org",
   );
-  const [headers, body] = formatted.split("\r\n\r\n");
+  const [headers, , body] = formatted.split("\r\n\r\n");
   assert.ok(!headers.includes("Bcc:"));
   const words = [...headers.matchAll(/=\?UTF-8\?B\?([^?]+)\?=/g)];
   assert.ok(words.every((m) => m[0].length <= 75));
@@ -132,7 +140,46 @@ test("MIME folds Unicode subjects and preserves plain text without extra headers
     subject,
   );
   assert.equal(
-    Buffer.from(body, "base64").toString(),
+    Buffer.from(body.split("\r\n--")[0], "base64").toString(),
     "Hi\r\n.\r\nBcc: other@example.org",
   );
+});
+
+test("Markdown mail has a source fallback and a framed, escaped HTML part", async () => {
+  const { messages, post } = fixture();
+  const message =
+    "**Ready**\n\n- One\n- Two\n\n[See report](https://example.org/a?x=1&y=2)\n\n<script>alert(1)</script>";
+  assert.equal(
+    (
+      await post({
+        channel: "email",
+        format: "markdown",
+        subject: "A < B",
+        message,
+      })
+    ).status,
+    201,
+  );
+  const raw = formatEmail(messages[0], "test@example.org");
+  assert.match(raw, /multipart\/alternative/);
+  const parts = raw.split("--=_leolab_notification");
+  assert.equal(parts[3], "--\r\n");
+  const [plain, html] = parts
+    .slice(1, 3)
+    .map((p) =>
+      Buffer.from(p.split("\r\n\r\n")[1], "base64")
+        .toString()
+        .replaceAll("\r\n", "\n"),
+    );
+  assert.equal(plain, message);
+  for (const fragment of [
+    "LeoLab",
+    "A &lt; B",
+    "<b>Ready</b>",
+    "<ul><li>One</li><li>Two</li></ul>",
+    'href="https://example.org/a?x=1&amp;y=2"',
+    "&lt;script&gt;",
+  ])
+    assert.ok(html.includes(fragment), fragment);
+  assert.ok(!html.includes("<script>"));
 });

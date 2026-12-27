@@ -1,9 +1,11 @@
+import { escapeHtml, markdown, type MessageFormat } from "./format.ts";
 import { spawn } from "node:child_process";
 
 export interface Email {
   to: string;
   subject: string;
   message: string;
+  format?: MessageFormat;
 }
 
 // Fold RFC 2047 words between Unicode characters, never inside a UTF-8 sequence.
@@ -23,22 +25,57 @@ function encodeSubject(subject: string): string {
     .join("\r\n ");
 }
 
-export function formatEmail(
-  { to, subject, message }: Email,
-  from: string,
-): string {
-  const body = Buffer.from(message.replace(/\r\n?|\n/g, "\r\n")).toString(
-    "base64",
-  );
+export function emailHtml({ subject, message, format }: Email) {
+  const body =
+    format === "markdown"
+      ? markdown(message, "email")
+      : `<div style="white-space:pre-wrap">${escapeHtml(message)}</div>`;
+  return `<!doctype html>
+<html lang="en"><head>
+<meta charset="utf-8"><meta name="viewport" content="width=device-width, initial-scale=1">
+<meta name="color-scheme" content="light dark">
+<style>
+@media (prefers-color-scheme: dark) {
+  body { background:#101a20 !important; color:#e4edee !important }
+  .card { background:#19272e !important; border-color:#35474f !important }
+  .brand, a { color:#72daca !important }
+  .footer { color:#adc0c6 !important }
+}
+</style></head>
+<body style="margin:0;padding:32px 12px;background:#eff4f5;color:#182f39;font:16px/1.6 -apple-system,BlinkMacSystemFont,'Segoe UI',sans-serif">
+<div class="card" style="max-width:520px;margin:auto;background:#fff;border:1px solid #dce5e7;border-radius:14px;padding:28px;overflow-wrap:anywhere">
+<div class="brand" style="color:#08776c;font-size:15px;font-weight:700;letter-spacing:.5px">&#9679;&nbsp; LeoLab</div>
+<h1 style="font-size:24px;line-height:1.3;margin:14px 0 22px">${escapeHtml(subject)}</h1>
+${body}
+<div class="footer" style="border-top:1px solid #87999c55;margin-top:26px;padding-top:16px;color:#536972;font-size:13px">LeoLab &nbsp;·&nbsp; Homelab notifications</div>
+</div></body></html>`;
+}
+
+export function formatEmail(email: Email, from: string): string {
+  // The delimiter contains characters outside the base64 alphabet.
+  const boundary = "=_leolab_notification";
+  function part(type: string, text: string) {
+    const encoded = Buffer.from(text.replace(/\r\n?|\n/g, "\r\n")).toString(
+      "base64",
+    );
+    return [
+      `--${boundary}`,
+      `Content-Type: text/${type}; charset=UTF-8`,
+      "Content-Transfer-Encoding: base64",
+      "",
+      ...(encoded.match(/.{1,76}/g) ?? []),
+    ];
+  }
   return [
     `From: ${from}`,
-    `To: ${to}`,
-    `Subject: ${encodeSubject(subject)}`,
+    `To: ${email.to}`,
+    `Subject: ${encodeSubject(email.subject)}`,
     "MIME-Version: 1.0",
-    "Content-Type: text/plain; charset=UTF-8",
-    "Content-Transfer-Encoding: base64",
+    `Content-Type: multipart/alternative; boundary="${boundary}"`,
     "",
-    ...(body.match(/.{1,76}/g) ?? []),
+    ...part("plain", email.message),
+    ...part("html", emailHtml(email)),
+    `--${boundary}--`,
     "",
   ].join("\r\n");
 }
