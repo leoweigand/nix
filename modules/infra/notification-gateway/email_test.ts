@@ -1,6 +1,6 @@
 import { test } from "node:test";
 import assert from "node:assert/strict";
-import { formatEmail, type Email } from "./email.ts";
+import { emailHtml, formatEmail, type Email } from "./email.ts";
 import { createHandler, loadConfig } from "./notification-gateway.ts";
 
 const env = {
@@ -175,11 +175,41 @@ test("Markdown mail has a source fallback and a framed, escaped HTML part", asyn
   for (const fragment of [
     "LeoLab",
     "A &lt; B",
-    "<b>Ready</b>",
+    "<strong>Ready</strong>",
+    "max-width:580px",
+    'opacity:0;">Ready One Two See report',
     "<ul><li>One</li><li>Two</li></ul>",
     'href="https://example.org/a?x=1&amp;y=2"',
     "&lt;script&gt;",
   ])
     assert.ok(html.includes(fragment), fragment);
   assert.ok(!html.includes("<script>"));
+});
+
+test("template substitution preserves literal placeholders and escapes plain text", () => {
+  const html = emailHtml({
+    to: "a@example.org",
+    subject: "{{content}} $& <title>",
+    message: "{{footer}} <script> **plain**",
+  });
+  assert.ok(html.includes("<title>{{content}} $&amp; &lt;title&gt;</title>"));
+  assert.ok(html.includes("{{footer}} &lt;script&gt; **plain**"));
+  assert.ok(!html.includes("<script>"));
+  assert.ok(html.includes("Homelab notifications · Picard"));
+});
+
+test("email Markdown uses the template's typography", () => {
+  const html = emailHtml({
+    to: "a@example.org",
+    subject: "Test",
+    format: "markdown",
+    message: "## Status\n\n> Ready\n\n---\n\n```\na < b\n```",
+  });
+  for (const part of [
+    "<h2>Status</h2>",
+    "<blockquote><p>Ready</p></blockquote>",
+    "<hr>",
+    "<pre><code>a &lt; b</code></pre>",
+  ])
+    assert.ok(html.includes(part), part);
 });

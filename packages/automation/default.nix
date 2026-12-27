@@ -16,6 +16,7 @@ buildNpmPackage {
       ../../.npmrc
       ../../tsconfig.json
       ../../.prettierrc.json
+      ../../modules/infra/notification-gateway/template.html
       (lib.fileset.fileFilter (file: file.hasExt "ts") ../../modules)
     ];
   };

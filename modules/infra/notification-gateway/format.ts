@@ -28,27 +28,29 @@ export function markdown(source: string, channel: "email" | "telegram") {
           case "br":
             return newline;
           case "paragraph":
-            return mail
-              ? `<p style="margin:0 0 16px">${inner()}</p>`
-              : inner() + gap;
+            return mail ? `<p>${inner()}</p>` : inner() + gap;
           case "heading": {
-            const tag = token.depth === 1 ? "h2" : "h3";
+            const tag = `h${Math.min(token.depth, 4)}`;
             return mail
-              ? `<${tag} style="margin:22px 0 8px;font-size:18px">${inner()}</${tag}>`
+              ? `<${tag}>${inner()}</${tag}>`
               : `<b>${inner()}</b>${gap}`;
           }
           case "strong":
-            return `<b>${inner()}</b>`;
+            return mail ? `<strong>${inner()}</strong>` : `<b>${inner()}</b>`;
           case "em":
             return `<i>${inner()}</i>`;
+          case "hr":
+            return mail ? "<hr>" : token.raw.trim() + gap;
           case "code":
-            return `<pre${mail ? ' style="white-space:pre-wrap;padding:12px;border:1px solid #87999c;border-radius:6px"' : ""}>${escapeHtml(token.text)}</pre>${gap}`;
+            return mail
+              ? `<pre><code>${escapeHtml(token.text)}</code></pre>`
+              : `<pre>${escapeHtml(token.text)}</pre>${gap}`;
           case "codespan":
             return `<code>${escapeHtml(token.text)}</code>`;
           case "blockquote": {
             const body = render(token.tokens ?? [], depth + 1, true).trim();
             if (!mail && quoted) return body + gap;
-            return `<blockquote${mail ? ' style="margin:16px 0;padding-left:14px;border-left:3px solid #219989"' : ""}>${body}</blockquote>${gap}`;
+            return `<blockquote>${body}</blockquote>${gap}`;
           }
           case "list": {
             const start = Number(token.start);
@@ -69,7 +71,7 @@ export function markdown(source: string, channel: "email" | "telegram") {
             const url = URL.parse(token.href);
             if (!url || !["http:", "https:"].includes(url.protocol))
               return inner();
-            return `<a href="${escapeHtml(url.href)}"${mail ? ' style="color:#08776c;text-decoration:underline"' : ""}>${inner()}</a>`;
+            return `<a href="${escapeHtml(url.href)}">${inner()}</a>`;
           }
           case "image":
             return escapeHtml(token.text);

@@ -1,3 +1,4 @@
+import { readFileSync } from "node:fs";
 import { escapeHtml, markdown, type MessageFormat } from "./format.ts";
 import { spawn } from "node:child_process";
 
@@ -25,30 +26,35 @@ function encodeSubject(subject: string): string {
     .join("\r\n ");
 }
 
+const template = readFileSync(
+  new URL("./template.html", import.meta.url),
+  "utf8",
+);
+
 export function emailHtml({ subject, message, format }: Email) {
   const body =
     format === "markdown"
       ? markdown(message, "email")
       : `<div style="white-space:pre-wrap">${escapeHtml(message)}</div>`;
-  return `<!doctype html>
-<html lang="en"><head>
-<meta charset="utf-8"><meta name="viewport" content="width=device-width, initial-scale=1">
-<meta name="color-scheme" content="light dark">
-<style>
-@media (prefers-color-scheme: dark) {
-  body { background:#101a20 !important; color:#e4edee !important }
-  .card { background:#19272e !important; border-color:#35474f !important }
-  .brand, a { color:#72daca !important }
-  .footer { color:#adc0c6 !important }
-}
-</style></head>
-<body style="margin:0;padding:32px 12px;background:#eff4f5;color:#182f39;font:16px/1.6 -apple-system,BlinkMacSystemFont,'Segoe UI',sans-serif">
-<div class="card" style="max-width:520px;margin:auto;background:#fff;border:1px solid #dce5e7;border-radius:14px;padding:28px;overflow-wrap:anywhere">
-<div class="brand" style="color:#08776c;font-size:15px;font-weight:700;letter-spacing:.5px">&#9679;&nbsp; LeoLab</div>
-<h1 style="font-size:24px;line-height:1.3;margin:14px 0 22px">${escapeHtml(subject)}</h1>
-${body}
-<div class="footer" style="border-top:1px solid #87999c55;margin-top:26px;padding-top:16px;color:#536972;font-size:13px">LeoLab &nbsp;·&nbsp; Homelab notifications</div>
-</div></body></html>`;
+  // Extract the preview from the rendered text so Markdown syntax stays out of the inbox.
+  const preview = body
+    .replace(/<[^>]*>/g, " ")
+    .replace(/\s+/g, " ")
+    .trim();
+  const fields: Record<string, string> = {
+    title: escapeHtml(subject),
+    content: body,
+    preheader: Array.from(preview)
+      .slice(0, 120)
+      .join("")
+      .replace(/&[a-z]*$/, ""),
+    footer: "Homelab notifications · Picard",
+  };
+  // Substitute once so literal placeholders and dollar signs survive in messages.
+  return template.replace(
+    /{{(title|content|preheader|footer)}}/g,
+    (_, key) => fields[key],
+  );
 }
 
 export function formatEmail(email: Email, from: string): string {
