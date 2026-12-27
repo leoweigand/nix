@@ -336,6 +336,8 @@ export async function importProof(
 ): Promise<number> {
   const inbox = join(mediaRoot, "sources/seedbox/deluge", app);
   const library = join(mediaRoot, "library", app === "sonarr" ? "tv" : "films");
+  const source = `/media/sources/seedbox/deluge/${app}/`;
+  const prefix = `/media/library/${app === "sonarr" ? "tv" : "films"}/`;
   const imports = new Map<string, Set<string | undefined>>();
   for (const event of history) {
     if (event.eventType === "downloadFolderImported") {
@@ -347,6 +349,8 @@ export async function importProof(
       }
     }
   }
+  const archives = new Set<string>();
+  const volumes = new Set<string>();
   let count = 0;
   for (const entry of torrent.files as Json[]) {
     const parts: string[] = entry.path.split("/");
@@ -362,18 +366,22 @@ export async function importProof(
       : "";
     const stem = filename.replace(/\.[^.]+$/, "");
     const sample =
+      /^sample\d+$/i.test(stem) ||
       parts.slice(0, -1).some((part) => part.toLowerCase() === "sample") ||
       /(^|[._ -])sample([._ -]|$)/i.test(stem);
-    if (video.has(suffix) && !sample) {
-      const candidates =
-        imports.get(`/media/sources/seedbox/deluge/${app}/${entry.path}`) ??
-        new Set();
+    if (suffix === ".rar" || /^\.[rs]\d{2}$/.test(suffix)) {
+      const base = entry.path.slice(0, -suffix.length);
+      if (suffix === ".rar") {
+        requireEvidence(!archives.has(base), "duplicate RAR source");
+        archives.add(base);
+      } else volumes.add(base);
+    } else if (video.has(suffix) && !sample) {
+      const candidates = imports.get(source + entry.path) ?? new Set();
       requireEvidence(
         candidates.size === 1 && !candidates.has(undefined),
         "missing or ambiguous media import receipt",
       );
       const imported = [...candidates][0]!;
-      const prefix = `/media/library/${app === "sonarr" ? "tv" : "films"}/`;
       requireEvidence(
         imported.startsWith(prefix),
         "import receipt outside library",
@@ -387,6 +395,47 @@ export async function importProof(
         "unaccounted payload type (archive/disc/extra)",
       );
     }
+  }
+  for (const base of volumes) {
+    requireEvidence(archives.has(base), "RAR volume without main archive");
+  }
+  // Unpackerr removes extracted videos after import. Only accept one matching
+  // video per archive set, using history already scoped to this infohash.
+  if (archives.size) {
+    requireEvidence(count === 0, "mixed archive and loose video payload");
+    const targets = new Set<string>();
+    for (const event of history) {
+      if (event.eventType !== "downloadFolderImported") continue;
+      const { droppedPath, importedPath, size } = event.data ?? {};
+      requireEvidence(
+        typeof droppedPath === "string" && droppedPath.startsWith(source),
+        "invalid archive source path",
+      );
+      const ext = posix.extname(droppedPath);
+      const base = droppedPath.slice(source.length, -ext.length);
+      requireEvidence(
+        video.has(ext.toLowerCase()) && archives.delete(base),
+        "missing or ambiguous RAR source",
+      );
+      requireEvidence(
+        typeof importedPath === "string" &&
+          importedPath.startsWith(prefix) &&
+          video.has(posix.extname(importedPath).toLowerCase()),
+        "invalid archive import path",
+      );
+      const target = await safePath(library, importedPath.slice(prefix.length));
+      const info = await lstat(target);
+      requireEvidence(
+        !targets.has(target) &&
+          info?.isFile() &&
+          info.size > 0 &&
+          info.size === Number(size),
+        "missing, ambiguous or changed archive import",
+      );
+      targets.add(target);
+    }
+    requireEvidence(archives.size === 0, "missing RAR import receipt");
+    count = targets.size;
   }
   requireEvidence(count > 0, "no verified imported media");
   return count;

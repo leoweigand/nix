@@ -313,7 +313,7 @@ test("every media file must be imported with matching bytes", async () => {
   }
 });
 
-test("archives, traversal, absolute paths, and symlinks are retained", async () => {
+test("unverified archives, traversal, absolute paths, and symlinks are retained", async () => {
   const root = await mkdtemp(join(tmpdir(), "seedbox-cleanup-"));
   try {
     const inbox = join(root, "sources/seedbox/deluge/sonarr");
@@ -336,4 +336,94 @@ test("archives, traversal, absolute paths, and symlinks are retained", async () 
   } finally {
     await rm(root, { recursive: true });
   }
+});
+
+test("numbered samples are optional but other videos still require import", async (t) => {
+  const root = await mkdtemp(join(tmpdir(), "seedbox-cleanup-"));
+  t.after(() => rm(root, { recursive: true, force: true }));
+  const inbox = join(root, "sources/seedbox/deluge/radarr");
+  await mkdir(inbox, { recursive: true });
+  await mkdir(join(root, "library/films"), { recursive: true });
+  await writeFile(join(root, "library/films/movie.mkv"), "data");
+  const history = [
+    {
+      eventType: "downloadFolderImported",
+      data: {
+        droppedPath: "/media/sources/seedbox/deluge/radarr/movie.mkv",
+        importedPath: "/media/library/films/movie.mkv",
+      },
+    },
+  ];
+  const files: Array<{ path: string; size: number }> = [];
+  for (const path of [
+    "movie.mkv",
+    "Sample1.mkv",
+    "sample02.MP4",
+    "Sample1-feature.mkv",
+  ]) {
+    await writeFile(join(inbox, path), "data");
+    files.push({ path, size: 4 });
+  }
+  assert.equal(
+    await importProof({ files: files.slice(0, 3) }, history, "radarr", root),
+    1,
+  );
+  await assert.rejects(importProof({ files }, history, "radarr", root), Hold);
+});
+
+test("each mirrored RAR set needs a unique matching import with the recorded size", async (t) => {
+  const root = await mkdtemp(join(tmpdir(), "seedbox-cleanup-"));
+  t.after(() => rm(root, { recursive: true, force: true }));
+  const inbox = join(root, "sources/seedbox/deluge/sonarr/Season");
+  const library = join(root, "library/tv/Series");
+  await mkdir(inbox, { recursive: true });
+  await mkdir(library, { recursive: true });
+  const files: Array<{ path: string; size: number }> = [];
+  for (const name of [
+    "one.rar",
+    "one.r00",
+    "two.RAR",
+    "two.r00",
+    "two.s00",
+    "two.sfv",
+  ]) {
+    await writeFile(join(inbox, name), "part");
+    files.push({ path: "Season/" + name, size: 4 });
+  }
+  const history = ["one", "two"].map((name) => ({
+    eventType: "downloadFolderImported",
+    data: {
+      droppedPath: `/media/sources/seedbox/deluge/sonarr/Season/${name}.mkv`,
+      importedPath: `/media/library/tv/Series/${name}.mkv`,
+      size: "5",
+    },
+  }));
+  for (const name of ["one", "two"])
+    await writeFile(join(library, name + ".mkv"), "video");
+  const proof = (events = history) =>
+    importProof({ files }, events, "sonarr", root);
+  assert.equal(await proof(), 2);
+  await assert.rejects(proof(history.slice(1)), Hold);
+  await assert.rejects(proof([...history, ...history]), Hold);
+  const [one, two] = history;
+  for (const change of [
+    { size: "4" },
+    { size: "" },
+    { droppedPath: one.data.droppedPath },
+    { importedPath: one.data.importedPath },
+    { importedPath: "/media/library/films/two.mkv" },
+  ]) {
+    await assert.rejects(
+      proof([one, { ...two, data: { ...two.data, ...change } }]),
+      Hold,
+    );
+  }
+  await assert.rejects(
+    importProof({ files: files.slice(1) }, history, "sonarr", root),
+    Hold,
+  );
+  await rm(join(library, "two.mkv"));
+  await assert.rejects(proof(), Hold);
+  await symlink(join(library, "one.mkv"), join(library, "two.mkv"));
+  await assert.rejects(proof(), Hold);
 });
