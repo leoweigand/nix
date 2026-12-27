@@ -13,7 +13,10 @@ let
     name = serviceName;
     script = "modules/infra/notification-gateway/notification-gateway.ts";
     bindPorts = [ cfg.port ];
-    writePaths = lib.optional config.homelab.infra.assistant.enable "/var/lib/notification-gateway";
+    # msmtp buffers stdin while reading recipients. PrivateTmp isolates this directory.
+    writePaths =
+      lib.optional config.homelab.infra.assistant.enable "/var/lib/notification-gateway"
+      ++ lib.optional emailEnabled "/tmp";
     connectPorts = [
       443
     ]

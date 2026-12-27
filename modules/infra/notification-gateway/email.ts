@@ -60,10 +60,19 @@ export async function sendEmail(email: Email): Promise<boolean> {
         `--from=${from}`,
         "--read-recipients",
       ],
-      { env: {}, stdio: ["pipe", "ignore", "ignore"], timeout: 20000 },
+      { env: {}, timeout: 20000 },
     );
-    child.once("error", () => resolve(false));
-    child.once("close", (code) => resolve(code === 0));
+    // Landlock blocks opening /dev/null. Drain pipes without logging message details.
+    child.stdout.resume();
+    child.stderr.resume();
+    child.once("error", (error: NodeJS.ErrnoException) => {
+      console.warn("Could not start msmtp", { code: error.code });
+      resolve(false);
+    });
+    child.once("close", (code, signal) => {
+      if (code !== 0) console.warn("msmtp failed", { code, signal });
+      resolve(code === 0);
+    });
     child.stdin.once("error", () => resolve(false));
     child.stdin.end(formatEmail(email, from));
   });
