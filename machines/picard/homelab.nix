@@ -162,7 +162,7 @@ in
               ];
             }
             {
-              entityId = "light.hue_white_color_05";
+              entityId = "light.hue_white_07";
               name = "Back hall light";
               room = "Back Hall";
               aliases = [ "back hallway" ];
@@ -184,7 +184,7 @@ in
               ];
             }
             {
-              entityId = "light.hue_white_07";
+              entityId = "light.hue_white_color_05";
               name = "Entrance hall light";
               room = "Entrance";
               aliases = [
